@@ -1,0 +1,11 @@
+﻿app: Notepad
+keys:
+- action: Save
+  shortcut: Ctrl+S
+- action: Find
+  shortcut: Ctrl+F
+- action: New Tab
+  shortcut: Ctrl+T
+
+
+
