@@ -14,8 +14,8 @@
 | **Post-Update Verification (2026-12-03)** | `3.0.1033034` | `6.4.3.3655` | `.NET 8` / `PluginApi 6.1.4` |
 
 **Recovered Codex Artifacts (external to this repo):**
-- `C:\Users\kcorn\Documents\Codex\2026-12-02\new-chat-2\work\phase3-discovery\v3\docs\CAPABILITY_DISCOVERY_REPORT.md`
-- `C:\Users\kcorn\Documents\Codex\2026-12-02\new-chat-2\work\phase3-discovery\v3\experiments\Measure-InstalledPluginApi.ps1`
+- `<owner Codex workspace>\phase3-discovery\v3\docs\CAPABILITY_DISCOVERY_REPORT.md` (private)
+- `<owner Codex workspace>\phase3-discovery\v3\experiments\Measure-InstalledPluginApi.ps1` (private)
 
 ---
 
@@ -30,7 +30,7 @@
 
 ## 3. Verified `DialProbeAdjustment` Callback Results (`3.0.1033034` / `6.4.3.3655`)
 
-`DialProbeAdjustment` ([DialProbeAdjustment.cs](file:///C:/Templar%20Archives/Forge/Logi.Cool.J/v2/src/LogiCoolJPlugin/Actions/DialProbeAdjustment.cs)) is preserved in `v2` as an **explicitly diagnostic fixture** (`Probes → Dial Probe`).
+`DialProbeAdjustment` ([DialProbeAdjustment.cs](../v2/src/LogiCoolJPlugin/Actions/DialProbeAdjustment.cs)) is preserved in `v2` as an **explicitly diagnostic fixture** (`Probes → Dial Probe`).
 
 - **Test:** Bound a Dialpad rotary slot to `Dial Probe` in Options+ after the `6.4.3.3655` update and turned the dial.
 - **Result:** `LogiCoolJ.log` recorded live `[DialProbe] ApplyAdjustment` callbacks in real time with signed `diff` values (`diff=-7` through `diff=+11`, tracking `value` from `-98` to `3`).
