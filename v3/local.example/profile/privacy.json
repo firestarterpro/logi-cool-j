@@ -1,0 +1,5 @@
+{
+  "outboundEnabled": false,
+  "confidentialProjectIds": [],
+  "confidentialPatterns": ["(?i)\\bEXAMPLE-CONFIDENTIAL\\b"]
+}

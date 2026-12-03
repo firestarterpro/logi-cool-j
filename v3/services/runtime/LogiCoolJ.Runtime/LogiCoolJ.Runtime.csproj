@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared local runtime: library, context, privacy, staging, execution, projection, providers, diagnostics. No network. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\packages\contracts\LogiCoolJ.Contracts\LogiCoolJ.Contracts.csproj" />
+  </ItemGroup>
+</Project>

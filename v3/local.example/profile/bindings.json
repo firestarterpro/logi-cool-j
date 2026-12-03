@@ -1,0 +1,16 @@
+{
+  "bindings": [
+    { "actionId": "example.open-docs", "kind": "url", "parameters": { "url": "https://example.invalid/docs" } },
+    { "actionId": "example.copy-review-prompt", "kind": "copy-prompt", "parameters": { "text": "Review the staged change and list risks before I approve it." } },
+    { "actionId": "example.project-status", "kind": "routine", "parameters": { "routineId": "routine-project-status", "Detail": "short" } },
+    { "actionId": "example.launch-notes", "kind": "launch", "parameters": { "path": "notepad.exe" } },
+    { "actionId": "example.provider-ping", "kind": "provider", "parameters": { "providerId": "logi", "capability": "ping" } },
+    { "actionId": "example.morning-check", "kind": "recipe", "parameters": { "recipeId": "recipe-morning-check" } },
+    { "actionId": "mastershell.capture", "kind": "builtin", "parameters": { "builtin": "mastershell.capture" } },
+    { "actionId": "mastershell.run", "kind": "builtin", "parameters": { "builtin": "mastershell.run" } },
+    { "actionId": "mastershell.copy-result", "kind": "builtin", "parameters": { "builtin": "mastershell.copy-result" } },
+    { "actionId": "mastershell.return-to-source", "kind": "builtin", "parameters": { "builtin": "mastershell.return-to-source" } },
+    { "actionId": "mastershell.open-terminal", "kind": "builtin", "parameters": { "builtin": "mastershell.open-terminal" } },
+    { "actionId": "mastershell.cancel", "kind": "builtin", "parameters": { "builtin": "mastershell.cancel" } }
+  ]
+}

@@ -1,0 +1,518 @@
+{
+  "actions": [
+    {
+      "id": "mastershell.capture",
+      "name": "MasterShell: capture clipboard",
+      "description": "Stage the clipboard command for review. Never runs it.",
+      "category": "Direct Action",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [
+        "clipboard"
+      ],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "capture",
+        "colorToken": null,
+        "label": "Capture",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "mastershell.run",
+      "name": "MasterShell: run approved",
+      "description": "Run a staged command that has a current approval.",
+      "category": "Direct Action",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "local-write",
+      "confirmation": "approve",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "play",
+        "colorToken": null,
+        "label": "Run",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "mastershell.copy-result",
+      "name": "MasterShell: copy result",
+      "description": "",
+      "category": "Select / Query",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "copy",
+        "colorToken": null,
+        "label": "Copy",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "mastershell.return-to-source",
+      "name": "MasterShell: return to source",
+      "description": "",
+      "category": "Open / Navigate",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "return",
+        "colorToken": null,
+        "label": "Return",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "mastershell.open-terminal",
+      "name": "MasterShell: open in terminal",
+      "description": "",
+      "category": "Open / Navigate",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "terminal",
+        "colorToken": null,
+        "label": "Terminal",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "mastershell.cancel",
+      "name": "MasterShell: cancel",
+      "description": "",
+      "category": "Review / Approval",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "stop",
+        "colorToken": null,
+        "label": "Cancel",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "example.open-docs",
+      "name": "Open example docs",
+      "description": "Opens a placeholder URL.",
+      "category": "Open / Navigate",
+      "secondaryCategories": [],
+      "providerId": "example-web",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [
+        "example-alpha",
+        "msedge"
+      ],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "DO",
+        "colorToken": null,
+        "label": "Docs",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "example.copy-review-prompt",
+      "name": "Copy review prompt",
+      "description": "Fixed prompt text to the clipboard.",
+      "category": "Copy / Paste Prompt",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [
+        "example-alpha"
+      ],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "copy",
+        "colorToken": null,
+        "label": "Review",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "example.project-status",
+      "name": "Project status",
+      "description": "Allowlisted read-only routine.",
+      "category": "Select / Query",
+      "secondaryCategories": [],
+      "providerId": "example-alpha",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [
+        "example-alpha",
+        "example-beta"
+      ],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "check",
+        "colorToken": null,
+        "label": "Status",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "example.launch-notes",
+      "name": "Open Notepad",
+      "description": "Launches Notepad (needs Dashboard confirmation).",
+      "category": "Open / Navigate",
+      "secondaryCategories": [],
+      "providerId": "system",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "local-write",
+      "confirmation": "review",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "NO",
+        "colorToken": null,
+        "label": "Notes",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "example.provider-ping",
+      "name": "Ping Logi provider",
+      "description": "",
+      "category": "Status / Live State",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "dot",
+        "colorToken": null,
+        "label": "Ping",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "example.morning-check",
+      "name": "Morning check",
+      "description": "Recipe with parallel steps.",
+      "category": "Macro / Recipe",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "check",
+        "colorToken": null,
+        "label": "Morning",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "example.old-thing",
+      "name": "Retired example",
+      "description": "",
+      "category": "Direct Action",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "retired",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": null,
+        "colorToken": null,
+        "label": "Old",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "example.never",
+      "name": "Destructive example",
+      "description": "Shows how prohibited actions are listed but never run.",
+      "category": "Direct Action",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "destructive-prohibited",
+      "confirmation": "typed confirmation",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "needs-proof",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 1",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": null,
+        "colorToken": null,
+        "label": null,
+        "badge": null,
+        "liveStateMapping": null
+      }
+    }
+  ]
+}

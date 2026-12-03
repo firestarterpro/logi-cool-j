@@ -1,0 +1,61 @@
+{
+  "recipes": [
+    {
+      "id": "recipe-morning-check",
+      "name": "Morning check",
+      "description": "Ping the provider and show status in parallel.",
+      "category": "Macro / Recipe",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "risk": "read",
+      "confirmation": "none",
+      "readiness": "working",
+      "evidence": [],
+      "requiredInputs": [],
+      "authorityProjects": [
+        "example-alpha"
+      ],
+      "participatingProviderIds": [
+        "logi",
+        "example-alpha"
+      ],
+      "deterministicSteps": [
+        {
+          "step": 1,
+          "instruction": "Ping the Logi provider",
+          "capabilityRefs": [
+            "example.provider-ping"
+          ],
+          "mode": "deterministic",
+          "dependsOn": []
+        },
+        {
+          "step": 2,
+          "instruction": "Read project status",
+          "capabilityRefs": [
+            "example.project-status"
+          ],
+          "mode": "deterministic",
+          "dependsOn": []
+        },
+        {
+          "step": 3,
+          "instruction": "Owner reads the summary",
+          "capabilityRefs": [],
+          "mode": "manual",
+          "dependsOn": [
+            1,
+            2
+          ]
+        }
+      ],
+      "aiSteps": [],
+      "prompt": null,
+      "output": "summary",
+      "resultMode": "dashboard",
+      "approvalBoundaries": "none: read-only steps",
+      "failureBehavior": "continue independent steps"
+    }
+  ]
+}

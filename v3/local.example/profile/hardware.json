@@ -1,0 +1,139 @@
+{
+  "homeViewId": "home",
+  "views": [
+    {
+      "viewId": "home",
+      "title": "Home",
+      "slots": [
+        {
+          "tileIndex": 0,
+          "role": "Pinned",
+          "actionId": "mastershell.capture",
+          "label": null,
+          "icon": null,
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 1,
+          "role": "Pinned",
+          "actionId": "example.copy-review-prompt",
+          "label": null,
+          "icon": null,
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 2,
+          "role": "Pinned",
+          "actionId": "example.project-status",
+          "label": null,
+          "icon": null,
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 3,
+          "role": "Suggestion",
+          "actionId": null,
+          "label": null,
+          "icon": null,
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 4,
+          "role": "Suggestion",
+          "actionId": null,
+          "label": null,
+          "icon": null,
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 5,
+          "role": "Empty",
+          "actionId": null,
+          "label": null,
+          "icon": null,
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 6,
+          "role": "Pinned",
+          "actionId": "example.morning-check",
+          "label": null,
+          "icon": null,
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 7,
+          "role": "Pinned",
+          "actionId": "example.provider-ping",
+          "label": null,
+          "icon": null,
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 8,
+          "role": "Pinned",
+          "actionId": "nav.dashboard",
+          "label": "Desk",
+          "icon": "home",
+          "state": "idle",
+          "badge": null
+        }
+      ],
+      "temporary": false
+    },
+    {
+      "viewId": "tools",
+      "title": "Tools",
+      "slots": [
+        {
+          "tileIndex": 0,
+          "role": "Pinned",
+          "actionId": "example.open-docs",
+          "label": null,
+          "icon": null,
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 1,
+          "role": "Pinned",
+          "actionId": "example.launch-notes",
+          "label": null,
+          "icon": null,
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 8,
+          "role": "Pinned",
+          "actionId": "nav.home",
+          "label": "Home",
+          "icon": "home",
+          "state": "idle",
+          "badge": null
+        }
+      ],
+      "temporary": false
+    }
+  ],
+  "dialpad": {
+    "dialAction": "nav.selection",
+    "rollerAction": "nav.scope",
+    "buttonActions": [
+      "nav.choose",
+      "nav.back",
+      "nav.dashboard",
+      "nav.ack"
+    ]
+  },
+  "brightness": 80,
+  "edgeGlowEnabled": true
+}

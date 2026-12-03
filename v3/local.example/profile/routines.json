@@ -1,0 +1,17 @@
+{
+  "routines": [
+    {
+      "id": "routine-project-status",
+      "name": "Project status (read-only)",
+      "shell": "powershell-5.1",
+      "scriptPath": "C:\\Example\\routines\\project-status.ps1",
+      "scriptSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "parameters": [
+        { "name": "Project", "type": "projectId", "allowedValues": null, "pattern": null },
+        { "name": "Detail", "type": "enum", "allowedValues": ["short", "full"], "pattern": null }
+      ],
+      "workingDirectory": null,
+      "timeoutSeconds": 20
+    }
+  ]
+}

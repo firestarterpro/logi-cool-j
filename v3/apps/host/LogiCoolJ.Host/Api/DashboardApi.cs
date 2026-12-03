@@ -1,0 +1,304 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using LogiCoolJ.Contracts.Hardware;
+using LogiCoolJ.Contracts.Runtime;
+using LogiCoolJ.Runtime;
+using LogiCoolJ.Runtime.Actions;
+using LogiCoolJ.Runtime.Context;
+using LogiCoolJ.Runtime.Hardware;
+using LogiCoolJ.Runtime.Privacy;
+using LogiCoolJ.Runtime.Profile;
+using LogiCoolJ.Runtime.Staging;
+using LogiCoolJ.Runtime.Storage;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace LogiCoolJ.Host.Api;
+
+/// <summary>Loopback HTTP + WebSocket API (lock D4): bearer token, Origin check, nothing but 127.0.0.1.</summary>
+public sealed class DashboardApi
+{
+    public const string DashboardOrigin = "https://dashboard.logicoolj.local";
+
+    private readonly LogiRuntime _rt;
+    private readonly string _token;
+    private readonly HashSet<string> _origins = new(StringComparer.OrdinalIgnoreCase) { DashboardOrigin };
+    private readonly WebSocketHub _hub = new();
+    private readonly string _mode;
+    private readonly Action? _shutdown;
+
+    public DashboardApi(LogiRuntime rt, string token, string hardwareMode, Action? shutdown)
+    {
+        _rt = rt; _token = token; _mode = hardwareMode; _shutdown = shutdown;
+        _rt.Events.Published += (_, e) => _hub.Broadcast(e.Type, e.At, e.Payload);
+        _rt.Diagnostics.Recorded += (_, d) => _hub.Broadcast("diagnostic", d.At, d);
+    }
+
+    public void AllowOrigin(string origin) => _origins.Add(origin);
+
+    private static readonly JsonSerializerOptions Json = LogiJson.Options;
+
+    // ---------- pipeline ----------
+
+    public void Map(WebApplication app)
+    {
+        app.UseWebSockets();
+        app.Use(async (ctx, next) =>
+        {
+            var path = ctx.Request.Path;
+            var isApi = path.StartsWithSegments("/api") || path.StartsWithSegments("/ws");
+            if (!isApi) { await next(); return; }
+
+            var origin = ctx.Request.Headers.Origin.ToString();
+            if (origin.Length > 0)
+            {
+                if (!_origins.Contains(origin)) { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; await ctx.Response.WriteAsJsonAsync(new ErrorDto("origin", "Origin not allowed."), Json); return; }
+                ctx.Response.Headers["Access-Control-Allow-Origin"] = origin;
+                ctx.Response.Headers["Vary"] = "Origin";
+                ctx.Response.Headers["Access-Control-Allow-Headers"] = "authorization, content-type";
+                ctx.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+                ctx.Response.Headers["Access-Control-Allow-Private-Network"] = "true";
+            }
+            if (HttpMethods.IsOptions(ctx.Request.Method)) { ctx.Response.StatusCode = StatusCodes.Status204NoContent; return; }
+
+            var supplied = ctx.Request.Headers.Authorization.ToString();
+            if (supplied.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) supplied = supplied[7..];
+            else supplied = path.StartsWithSegments("/ws") ? ctx.Request.Query["token"].ToString() : "";
+            if (!FixedTimeEquals(supplied, _token)) { ctx.Response.StatusCode = StatusCodes.Status401Unauthorized; await ctx.Response.WriteAsJsonAsync(new ErrorDto("unauthorized", "Missing or wrong token."), Json); return; }
+            try { await next(); }
+            catch (StagingException ex) { await Fail(ctx, StatusCodes.Status409Conflict, ex.Code, ex.Message); }
+            catch (RoutineException ex) { await Fail(ctx, StatusCodes.Status400BadRequest, ex.Code, ex.Message); }
+            catch (KeyNotFoundException ex) { await Fail(ctx, StatusCodes.Status404NotFound, "not-found", ex.Message); }
+            catch (ArgumentException ex) { await Fail(ctx, StatusCodes.Status400BadRequest, "bad-request", ex.Message); }
+        });
+
+        app.Map("/ws", async ctx =>
+        {
+            if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = StatusCodes.Status400BadRequest; return; }
+            using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+            await _hub.HandleAsync(ws, ctx.RequestAborted);
+        });
+
+        var api = app.MapGroup("/api");
+        api.MapGet("/state", async () => await BuildState());
+        api.MapGet("/library", () => BuildLibrary());
+        api.MapGet("/projects", () => _rt.Profile.Current.Projects.Select(p => new ProjectDto(p.Id, p.Name, p.RootPath, p.DefaultShell)));
+        api.MapGet("/windows", () => _rt.Context.ListWindows().Select(w => new WindowDto(w.Hwnd, w.ProcessId, w.ProcessName, w.Title)));
+        api.MapPost("/invoke", async (InvokeBody b) => await Invoke(b.ActionId, b.Arguments, confirmedByDashboard: true));
+        api.MapPost("/library/slot", (SlotBody b) => SetSlot(b));
+        api.MapPost("/profile/reload", () => { _rt.Profile.Load(); return Results.Ok(new { issues = _rt.Profile.Current.Issues }); });
+
+        // MasterShell
+        var ms = api.MapGroup("/mastershell");
+        ms.MapGet("/staging", () => _rt.Staging.List().Select(t => View(t, includeResult: false)).ToList());
+        ms.MapGet("/staging/{id}", async (string id) => await ViewById(id));
+        ms.MapPost("/capture", async (CaptureBody b) =>
+        {
+            var args = new Dictionary<string, string>();
+            if (!string.IsNullOrWhiteSpace(b.ProjectId)) args["projectId"] = b.ProjectId!;
+            if (!string.IsNullOrWhiteSpace(b.WorkingDirectory)) args["workingDirectory"] = b.WorkingDirectory!;
+            if (!string.IsNullOrWhiteSpace(b.Shell)) args["shell"] = b.Shell!;
+            return await Invoke(BuiltinIds.MasterShellCapture, args, true);
+        });
+        ms.MapPost("/stage", async (StageBody b) =>
+        {
+            var project = string.IsNullOrWhiteSpace(b.ProjectId) ? null : b.ProjectId;
+            var rec = project is null ? null : _rt.Profile.Current.FindProject(project);
+            var dir = string.IsNullOrWhiteSpace(b.WorkingDirectory) ? rec?.RootPath : b.WorkingDirectory;
+            var shell = ShellResolver.Resolve(b.Text ?? "", b.Shell, rec?.DefaultShell ?? _rt.Profile.Current.Settings.DefaultShell);
+            var target = b.ReturnHwnd is { } h ? _rt.Context.ExplicitTarget(h) : new ReturnTarget(null, "unknown", null, Confidence.Unknown);
+            var tx = await _rt.Staging.StageAsync(StagingOrigin.Manual, new StagedCommand(b.Text ?? "", shell.Shell, shell.Reason, dir, project, target), null, default);
+            return Results.Json(View(tx, true), Json);
+        });
+        ms.MapPost("/{id}/edit", async (string id, EditBody b) =>
+        {
+            var cur = await _rt.Staging.GetAsync(id, default) ?? throw new KeyNotFoundException("No such staging.");
+            var target = b.ReturnHwnd is { } h ? _rt.Context.ExplicitTarget(h)
+                : b.KeepReturnTarget == false ? new ReturnTarget(null, "unknown", null, Confidence.Unknown) : cur.Command.ReturnTarget;
+            var project = string.IsNullOrWhiteSpace(b.ProjectId) ? null : b.ProjectId;
+            var cmd = new StagedCommand(b.Text ?? "", string.IsNullOrWhiteSpace(b.Shell) ? "auto" : b.Shell!, null,
+                string.IsNullOrWhiteSpace(b.WorkingDirectory) ? null : b.WorkingDirectory, project, target);
+            var tx = await _rt.Staging.EditAsync(id, cmd, default);
+            return Results.Json(View(tx, true), Json);
+        });
+        ms.MapPost("/{id}/approve", async (string id, FingerprintBody b) =>
+        {
+            await _rt.Staging.ApproveAsync(id, b.Fingerprint, "dashboard-run", default);
+            return await ViewById(id);
+        });
+        ms.MapPost("/{id}/run", async (string id) =>
+        {
+            var r = await Invoke(BuiltinIds.MasterShellRun, new Dictionary<string, string> { ["transactionId"] = id }, true);
+            return r;
+        });
+        ms.MapPost("/{id}/approve-run", async (string id, FingerprintBody b) =>
+        {
+            await _rt.Staging.ApproveAsync(id, b.Fingerprint, "dashboard-run", default);
+            return await Invoke(BuiltinIds.MasterShellRun, new Dictionary<string, string> { ["transactionId"] = id }, true);
+        });
+        ms.MapPost("/{id}/open-terminal", async (string id) => await Invoke(BuiltinIds.MasterShellOpenTerminal, new Dictionary<string, string> { ["transactionId"] = id }, true));
+        ms.MapPost("/{id}/cancel", async (string id) => await Invoke(BuiltinIds.MasterShellCancel, new Dictionary<string, string> { ["transactionId"] = id }, true));
+        ms.MapPost("/{id}/copy-result", async (string id) => await Invoke(BuiltinIds.MasterShellCopyResult, new Dictionary<string, string> { ["transactionId"] = id }, true));
+        ms.MapPost("/{id}/return", async (string id) => await Invoke(BuiltinIds.MasterShellReturnToSource, new Dictionary<string, string> { ["transactionId"] = id }, true));
+
+        // Hardware
+        var hw = api.MapGroup("/hardware");
+        hw.MapGet("", () => BuildHardware());
+        hw.MapPost("/input", async (HardwareInputBody b) => await HardwareInput(b));
+        hw.MapPost("/connect", (DeviceBody b) => { Simulator().Connect(ParseKind(b.Kind)); return Results.Ok(); });
+        hw.MapPost("/disconnect", (DeviceBody b) => { Simulator().Disconnect(ParseKind(b.Kind)); return Results.Ok(); });
+        hw.MapPost("/release", async () => Results.Ok(new { message = await _rt.Recovery.RunAsync("release-hardware", default) }));
+        hw.MapPost("/reconnect", async () => Results.Ok(new { message = await _rt.Recovery.RunAsync("reconnect-hardware", default) }));
+
+        // History, diagnostics, recovery
+        api.MapGet("/history", (int? max) => _rt.HistoryLog.Tail(Math.Clamp(max ?? 100, 1, 500)).Reverse());
+        api.MapGet("/events", (int? max) => _rt.EventLog.Tail(Math.Clamp(max ?? 100, 1, 500)).Reverse());
+        api.MapGet("/diagnostics", () => new DiagnosticsDto(_rt.Diagnostics.Recent(200), _rt.Recovery.List().Cast<object>().ToList(), _rt.Profile.Current.Issues.Where(i => i.Severity != "info").ToList()));
+        api.MapPost("/recovery/{id}", async (string id) => Results.Ok(new { message = await _rt.Recovery.RunAsync(id, default) }));
+        api.MapPost("/shutdown", () => { _shutdown?.Invoke(); return Results.Ok(); });
+    }
+
+    // ---------- helpers ----------
+
+    private static bool FixedTimeEquals(string a, string b) =>
+        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
+
+    private static Task Fail(HttpContext ctx, int status, string code, string message)
+    {
+        if (ctx.Response.HasStarted) return Task.CompletedTask;
+        ctx.Response.StatusCode = status;
+        return ctx.Response.WriteAsJsonAsync(new ErrorDto(code, message), Json);
+    }
+
+    private async Task<IResult> Invoke(string actionId, Dictionary<string, string>? args, bool confirmedByDashboard)
+    {
+        var a = args is null ? new Dictionary<string, string>() : new Dictionary<string, string>(args);
+        // The Dashboard button press is the deliberate confirmation for consequential launch/url/provider actions.
+        if (confirmedByDashboard) a["confirmed"] = "true";
+        var r = await _rt.Invoker.InvokeAsync(new InvocationRequest(actionId, InvocationSource.Dashboard, a, null), default);
+        return Results.Json(new { result = r, staging = r.TransactionId is null ? null : await TryView(r.TransactionId) }, Json);
+    }
+
+    private async Task<StagingViewDto?> TryView(string id)
+    {
+        var tx = await _rt.Staging.GetAsync(id, default);
+        return tx is null ? null : View(tx, true);
+    }
+
+    private async Task<IResult> ViewById(string id)
+    {
+        var tx = await _rt.Staging.GetAsync(id, default) ?? throw new KeyNotFoundException("No such staging.");
+        return Results.Json(View(tx, true), Json);
+    }
+
+    private StagingViewDto View(StagingTransaction tx, bool includeResult)
+    {
+        var d = _rt.Privacy.Classify(tx.Command.Text, false, PrivacyRouter.LocalDestination);
+        var grant = _rt.Staging.GetGrant(tx.TransactionId);
+        var result = includeResult ? _rt.Staging.GetResult(tx.TransactionId) : null;
+        bool? verified = tx.Command.ReturnTarget.Window is null ? null : _rt.Context.VerifyReturnTargetAsync(tx.Command.ReturnTarget, default).GetAwaiter().GetResult();
+        var first = tx.Command.Text.TrimStart().Split('\n', 2)[0].Trim();
+        return new StagingViewDto(tx, grant is not null, grant?.ExpiresAt, result, includeResult && result is not null ? _rt.Staging.GetResultText(tx.TransactionId) : null,
+            new PrivacyViewDto(d.Sensitivity.ToString().ToLowerInvariant(), d.Route.ToString().ToLowerInvariant(), d.Findings.Select(f => f.Kind).Distinct().ToList(), d.Reason),
+            verified, first.Length > 80 ? first[..80] + "…" : first);
+    }
+
+    private async Task<StateDto> BuildState()
+    {
+        var p = _rt.Profile.Current;
+        var health = _rt.Providers.LastHealth();
+        var providers = p.Providers.Select(r =>
+        {
+            var h = health.FirstOrDefault(x => x.ProviderId == r.Id);
+            return new ProviderDto(r.Id, r.Name, r.Kind, (h?.Availability ?? ProviderAvailability.Unknown).ToString().ToLowerInvariant(), h?.LastObservedAt, h?.Detail, h?.Source);
+        }).ToList();
+        var staging = _rt.Staging.List();
+        var issues = p.Issues.Where(i => i.Severity != "info").ToList();
+        await Task.CompletedTask;
+        return new StateDto("0.1.0", _mode, _rt.Root.Root, true, "Loopback only. No outbound network calls are made.",
+            Devices(), providers,
+            new PrivacyStateDto(p.Privacy.OutboundEnabled, "local", p.Privacy.ConfidentialPatterns.Count,
+                p.Privacy.OutboundEnabled ? "An outbound route is enabled; every send needs your review." : "No outbound AI route is enabled. Text stays on this machine."),
+            new CountsDto(p.Actions.Count, p.Recipes.Count, p.Bindings.Count, p.Routines.Count, p.Projects.Count, p.Providers.Count),
+            new ProfileStateDto(issues.Count(i => i.Severity == "error"), issues.Count(i => i.Severity == "warning"), p.LoadedAt, issues),
+            staging.Count(t => t.State is StagingState.Staged or StagingState.Approved or StagingState.Running),
+            staging.Count(t => t.State == StagingState.Staged),
+            _rt.Projection.CurrentView.ViewId, _rt.Projection.ViewStack);
+    }
+
+    private IReadOnlyList<DeviceDto> Devices() => _rt.Hardware.Devices.Select(d =>
+        new DeviceDto(d.Identity.DeviceId, d.Identity.Kind.ToString().ToLowerInvariant(), d.Identity.DisplayName, d.State.ToString().ToLowerInvariant(), d.BatteryPercent, d.Charging, d.Detail, d.ObservedAt)).ToList();
+
+    private LibraryDto BuildLibrary()
+    {
+        var p = _rt.Profile.Current;
+        return new LibraryDto(p.Actions, p.Recipes, p.Bindings,
+            p.Routines.Select(r => new AllowlistedRoutineDto(r.Id, r.Name, r.Shell, Path.GetFileName(r.ScriptPath), r.ScriptSha256.Length >= 12 ? r.ScriptSha256[..12] : r.ScriptSha256, r.Parameters, r.TimeoutSeconds)).ToList(),
+            p.Hardware, BuiltinIds.Navigation);
+    }
+
+    private IResult SetSlot(SlotBody b)
+    {
+        var hw = _rt.Profile.Current.Hardware;
+        var view = hw.Views.FirstOrDefault(v => v.ViewId == b.ViewId) ?? throw new KeyNotFoundException($"View '{b.ViewId}' does not exist.");
+        if (b.TileIndex is < 0 or > 8) throw new ArgumentException("tileIndex must be 0-8.");
+        if (b.ActionId is not null && !b.ActionId.StartsWith("nav.") && _rt.Profile.Current.FindAction(b.ActionId) is null && _rt.Profile.Current.FindRecipe(b.ActionId) is null && !BuiltinIds.All.Contains(b.ActionId))
+            throw new ArgumentException($"Unknown action '{b.ActionId}'.");
+        var role = Enum.TryParse<SlotRole>(b.Role, true, out var r) ? r : (b.ActionId is null ? SlotRole.Empty : SlotRole.Pinned);
+        var slots = view.Slots.Select(s => s.TileIndex == b.TileIndex
+            ? new SlotAssignment(s.TileIndex, b.ActionId is null && role != SlotRole.Suggestion ? SlotRole.Empty : role, b.ActionId, b.Label, b.Icon, LiveState.Idle, null)
+            : s).ToList();
+        var views = hw.Views.Select(v => v.ViewId == b.ViewId ? v with { Slots = slots } : v).ToList();
+        _rt.Profile.SaveHardware(hw with { Views = views });
+        return Results.Json(_rt.Profile.Current.Hardware, Json);
+    }
+
+    private HardwareDto BuildHardware()
+    {
+        var pv = _rt.Projection.Preview();
+        var tiles = pv.Tiles.Select(t => new HardwareTileDto(t.Index, t.Slot.ActionId, t.Slot.Label, t.Slot.Icon, t.Slot.Role.ToString().ToLowerInvariant(),
+            t.Slot.State.ToString().ToLowerInvariant(), t.Slot.Badge, Convert.ToBase64String(PngEncoder.Encode(t.Image)))).ToList();
+        return new HardwareDto(_mode, Devices(), pv.ViewId, pv.Title, pv.Stack, pv.SelectedTile, pv.Scope.ToString().ToLowerInvariant(), pv.TileWidth, pv.TileHeight, tiles, _rt.Hardware is IHardwareSimulator);
+    }
+
+    private IHardwareSimulator Simulator() => _rt.Hardware as IHardwareSimulator ?? throw new ArgumentException("Simulator controls are only available in simulator mode.");
+
+    private static DeviceKind ParseKind(string s) => Enum.TryParse<DeviceKind>(s, true, out var k) ? k : throw new ArgumentException("kind must be keypad or dialpad.");
+
+    private async Task<IResult> HardwareInput(HardwareInputBody b)
+    {
+        var kind = ParseKind(b.Device);
+        var dev = _rt.Hardware.Devices.FirstOrDefault(d => d.Identity.Kind == kind && d.State == ConnectionState.Claimed)
+            ?? throw new ArgumentException($"The {kind} is not connected.");
+        if (!Enum.TryParse<ControlKind>(b.ControlKind, true, out var ck)) throw new ArgumentException("Unknown control kind.");
+        var control = new ControlId(ck, b.Index);
+        if (_rt.Hardware is IHardwareSimulator sim)
+        {
+            var id = dev.Identity.DeviceId;
+            switch (b.Gesture.ToLowerInvariant())
+            {
+                case "tap": sim.Press(id, control); sim.Release(id, control); break;
+                case "hold": sim.Press(id, control); sim.AdvanceTime(TimeSpan.FromMilliseconds(700)); sim.Release(id, control); break;
+                case "rotate": sim.Rotate(id, control, b.Delta ?? 1); break;
+                default: throw new ArgumentException("gesture must be tap, hold or rotate.");
+            }
+        }
+        else
+        {
+            // Direct mode: route a synthetic gesture straight to the projection (the same path a real press takes).
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            var g = b.Gesture.ToLowerInvariant() switch
+            {
+                "tap" => new GestureEvent(dev.Identity.DeviceId, GestureKind.Tap, new[] { control }, 0, TimeSpan.Zero, null, now, 0),
+                "hold" => new GestureEvent(dev.Identity.DeviceId, GestureKind.HoldStart, new[] { control }, 0, TimeSpan.Zero, null, now, 0),
+                "rotate" => new GestureEvent(dev.Identity.DeviceId, GestureKind.Rotate, new[] { control }, b.Delta ?? 1, TimeSpan.Zero, null, now, 0),
+                _ => throw new ArgumentException("gesture must be tap, hold or rotate."),
+            };
+            await _rt.Projection.HandleGestureAsync(g);
+        }
+        await _rt.Projection.WhenIdleAsync();
+        return Results.Json(BuildHardware(), Json);
+    }
+}

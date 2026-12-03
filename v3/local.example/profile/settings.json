@@ -1,0 +1,6 @@
+{
+  "stagingExpiryMinutes": 10,
+  "defaultTimeoutSeconds": 60,
+  "maxOutputBytes": 65536,
+  "defaultShell": null
+}

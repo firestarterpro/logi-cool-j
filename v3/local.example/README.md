@@ -1,7 +1,7 @@
 # Local Profile Example
 
-This directory documents the shape of an owner-local profile without containing real owner data.
+`profile/*.json` is a complete synthetic profile (fake projects under `C:\Example`, fake routines). It loads with zero issues and doubles as the test fixture. `routines/project-status.ps1` is a harmless sample script.
 
-A real profile should live outside the public Git checkout and may contain local project references, provider mappings, actions, recipes, hardware assignments, window/source hints, and privacy preferences. Secrets remain in the credential authority and are retrieved at runtime; they are never copied into the profile.
+A real profile lives outside the public Git checkout and is read from `%LOCALAPPDATA%\LogiCoolJ\profile`. Secrets stay in the credential authority and are never copied into the profile.
 
-Future example files in this directory must use synthetic paths, providers, projects, endpoints, and payloads.
+Files: library.actions.json, library.recipes.json, bindings.json, routines.json, projects.json, providers.json, hardware.json, privacy.json, settings.json (execution expiry, timeout and output limits).
