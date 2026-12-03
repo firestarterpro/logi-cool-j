@@ -7,6 +7,7 @@ using LogiCoolJ.Runtime;
 using LogiCoolJ.Runtime.Actions;
 using LogiCoolJ.Runtime.Context;
 using LogiCoolJ.Runtime.Hardware;
+using LogiCoolJ.Host;
 using LogiCoolJ.Runtime.Privacy;
 using LogiCoolJ.Runtime.Profile;
 using LogiCoolJ.Runtime.Staging;
@@ -26,12 +27,14 @@ public sealed class DashboardApi
     private readonly string _token;
     private readonly HashSet<string> _origins = new(StringComparer.OrdinalIgnoreCase) { DashboardOrigin };
     private readonly WebSocketHub _hub = new();
-    private readonly string _mode;
+    private readonly SwitchableHardware _hardware;
+    private readonly HardwareFactory _factory;
+    private string _mode => _hardware.Mode;
     private readonly Action? _shutdown;
 
-    public DashboardApi(LogiRuntime rt, string token, string hardwareMode, Action? shutdown)
+    public DashboardApi(LogiRuntime rt, string token, SwitchableHardware hardware, HardwareFactory factory, Action? shutdown)
     {
-        _rt = rt; _token = token; _mode = hardwareMode; _shutdown = shutdown;
+        _rt = rt; _token = token; _hardware = hardware; _factory = factory; _shutdown = shutdown;
         _rt.Events.Published += (_, e) => _hub.Broadcast(e.Type, e.At, e.Payload);
         _rt.Diagnostics.Recorded += (_, d) => _hub.Broadcast("diagnostic", d.At, d);
     }
@@ -150,7 +153,37 @@ public sealed class DashboardApi
         hw.MapPost("/connect", (DeviceBody b) => { Simulator().Connect(ParseKind(b.Kind)); return Results.Ok(); });
         hw.MapPost("/disconnect", (DeviceBody b) => { Simulator().Disconnect(ParseKind(b.Kind)); return Results.Ok(); });
         hw.MapPost("/release", async () => Results.Ok(new { message = await _rt.Recovery.RunAsync("release-hardware", default) }));
+        hw.MapPost("/takeover", async () => { var (ok, msg) = await _factory.TakeOverAsync(); return Results.Json(new { ok, message = msg, mode = _mode }, Json); });
+        hw.MapPost("/to-simulator", async () => Results.Ok(new { message = await _factory.BackToSimulatorAsync(), mode = _mode }));
         hw.MapPost("/reconnect", async () => Results.Ok(new { message = await _rt.Recovery.RunAsync("reconnect-hardware", default) }));
+
+        // Completion Catcher
+        var cc = api.MapGroup("/completion");
+        cc.MapGet("", () => new CompletionDto(_rt.Completion.Items(), _rt.Completion.Sources));
+        cc.MapPost("/{id}/ack", async (string id) => { await _rt.Completion.AcknowledgeAsync(id, default); return Results.Ok(); });
+        cc.MapPost("/ack-all", async () => { await _rt.Completion.AcknowledgeAllAsync(); return Results.Ok(); });
+        cc.MapPost("/{id}/return", async (string id) => await Invoke("catcher.return", new Dictionary<string, string> { ["eventId"] = id }, true));
+        cc.MapPost("/ingest", async () => Results.Ok(new { ingested = await _rt.Completion.IngestAllAsync() }));
+
+        // Ready Workspace
+        var wsg = api.MapGroup("/workspaces");
+        wsg.MapGet("", () => _rt.Workspaces.Workspaces.Select(w => new WorkspaceDto(w.WorkspaceId, w.ProjectId, _rt.Profile.Current.FindProject(w.ProjectId)?.Name, w.Items.OrderBy(i => i.Order).ToList(), _rt.Workspaces.LastReport(w.WorkspaceId))).ToList());
+        wsg.MapPost("/{id}/open", async (string id) => Results.Json(await _rt.Workspaces.PrepareAsync(id, null, default), Json));
+        wsg.MapPost("/{id}/retry", async (string id, RetryBody b) => Results.Json(await _rt.Workspaces.PrepareItemsAsync(id, b.ItemIds ?? Array.Empty<string>(), null, default), Json));
+
+        // Text Forge
+        var fg = api.MapGroup("/forge");
+        fg.MapGet("", () => new ForgeDto(_rt.Forge.Templates, _rt.Forge.Current, _rt.Forge.Session.Take(20).ToList()));
+        fg.MapPost("/transform", async (ForgeBody b) =>
+        {
+            var args = new Dictionary<string, string> { ["templateId"] = b.TemplateId };
+            if (!string.IsNullOrEmpty(b.Text)) args["text"] = b.Text!;
+            if (b.Confidential == true) args["confidential"] = "true";
+            var r = await Invoke("forge.transform", args, true);
+            return r;
+        });
+        fg.MapPost("/copy", async () => await Invoke("forge.copy", null, true));
+        fg.MapPost("/restore-original", async () => await Invoke("forge.restore-original", null, true));
 
         // History, diagnostics, recovery
         api.MapGet("/history", (int? max) => _rt.HistoryLog.Tail(Math.Clamp(max ?? 100, 1, 500)).Reverse());
@@ -217,7 +250,8 @@ public sealed class DashboardApi
         var staging = _rt.Staging.List();
         var issues = p.Issues.Where(i => i.Severity != "info").ToList();
         await Task.CompletedTask;
-        return new StateDto("0.1.0", _mode, _rt.Root.Root, true, "Loopback only. No outbound network calls are made.",
+        var lp = HardwareFactory.LogitechProcesses();
+        return new StateDto("0.1.0", _mode, lp, _mode != "direct" && lp.Count == 0, _rt.Root.Root, true, "Loopback only. No outbound network calls are made.",
             Devices(), providers,
             new PrivacyStateDto(p.Privacy.OutboundEnabled, "local", p.Privacy.ConfidentialPatterns.Count,
                 p.Privacy.OutboundEnabled ? "An outbound route is enabled; every send needs your review." : "No outbound AI route is enabled. Text stays on this machine."),
@@ -257,13 +291,13 @@ public sealed class DashboardApi
 
     private HardwareDto BuildHardware()
     {
-        var pv = _rt.Projection.Preview();
+        var pv = _rt.Projection.RenderPreview();
         var tiles = pv.Tiles.Select(t => new HardwareTileDto(t.Index, t.Slot.ActionId, t.Slot.Label, t.Slot.Icon, t.Slot.Role.ToString().ToLowerInvariant(),
             t.Slot.State.ToString().ToLowerInvariant(), t.Slot.Badge, Convert.ToBase64String(PngEncoder.Encode(t.Image)))).ToList();
-        return new HardwareDto(_mode, Devices(), pv.ViewId, pv.Title, pv.Stack, pv.SelectedTile, pv.Scope.ToString().ToLowerInvariant(), pv.TileWidth, pv.TileHeight, tiles, _rt.Hardware is IHardwareSimulator);
+        return new HardwareDto(_mode, Devices(), pv.ViewId, pv.Title, pv.Stack, pv.SelectedTile, pv.Scope.ToString().ToLowerInvariant(), pv.TileWidth, pv.TileHeight, tiles, _hardware.Simulator is not null);
     }
 
-    private IHardwareSimulator Simulator() => _rt.Hardware as IHardwareSimulator ?? throw new ArgumentException("Simulator controls are only available in simulator mode.");
+    private IHardwareSimulator Simulator() => _hardware.Simulator ?? throw new ArgumentException("Simulator controls are only available in simulator mode.");
 
     private static DeviceKind ParseKind(string s) => Enum.TryParse<DeviceKind>(s, true, out var k) ? k : throw new ArgumentException("kind must be keypad or dialpad.");
 
@@ -274,7 +308,7 @@ public sealed class DashboardApi
             ?? throw new ArgumentException($"The {kind} is not connected.");
         if (!Enum.TryParse<ControlKind>(b.ControlKind, true, out var ck)) throw new ArgumentException("Unknown control kind.");
         var control = new ControlId(ck, b.Index);
-        if (_rt.Hardware is IHardwareSimulator sim)
+        if (_hardware.Simulator is { } sim)
         {
             var id = dev.Identity.DeviceId;
             switch (b.Gesture.ToLowerInvariant())

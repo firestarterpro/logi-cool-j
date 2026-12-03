@@ -1,16 +1,31 @@
-import type { AppState } from '@ui';
+import { useState } from 'preact/hooks';
+import type { AppState, CompletionState } from '@ui';
+import { api } from '../api';
 import { ago } from '@ui';
 import { Card, Chip, Empty, KV, StateChip, type PageProps } from '../components';
 import { useNow, useResource } from '../hooks';
 
 export function Home(_: PageProps) {
   const { data: s, error } = useResource<AppState>('/state', ['device.', 'profile.', 'staging.', 'runtime.']);
+  const done = useResource<CompletionState>('/completion', ['completion.']);
+  const [note, setNote] = useState<string | null>(null);
   useNow(5000);
+  async function hw(path: string) {
+    try { const r = await api.post<{ ok?: boolean; message?: string }>(path); setNote(r.message ?? 'Done.'); } catch (e) { setNote((e as Error).message); }
+  }
   if (error) return <p class="error">Cannot reach the host: {error}</p>;
   if (!s) return <p class="muted">Loading…</p>;
   return (
     <div class="grid">
       <h1 class="page-title">Home</h1>
+      <div class={`mode-banner ${s.hardwareMode === 'direct' ? 'direct' : 'sim'}`} data-testid="mode-banner">
+        <strong class="big">Hardware mode: {s.hardwareMode === 'direct' ? 'Direct (Logi Cool J owns the devices)' : 'Simulator'}</strong>
+        {s.hardwareMode === 'direct'
+          ? <button onClick={() => void hw('/hardware/release')} data-testid="handback">Hand back to Logitech</button>
+          : <button disabled={!s.canTakeOver && s.logitechProcesses.length > 0} onClick={() => void hw('/hardware/takeover')} data-testid="takeover">Take over from Logitech</button>}
+        {s.hardwareMode !== 'direct' ? <span class="muted small">{s.logitechProcesses.length > 0 ? `Logitech software is running (${s.logitechProcesses.join(', ')}). Close Options+ yourself first; Logi Cool J never stops Logitech processes.` : 'No Logitech software is running; take over claims the real devices.'}</span> : null}
+        {note ? <span class="small" role="status">{note}</span> : null}
+      </div>
       <Card title="Devices" actions={<Chip kind="info">{s.hardwareMode}</Chip>}>
         {s.devices.length === 0 ? <Empty>No devices connected.</Empty> : s.devices.map((d) => (
           <div class="row" key={d.deviceId}>
@@ -39,6 +54,15 @@ export function Home(_: PageProps) {
         <KV k="Mode"><Chip kind={s.offline ? 'ok' : 'warn'}>{s.offline ? 'offline-capable' : 'network on'}</Chip></KV>
         <p class="muted">{s.networkPolicy}</p>
         <KV k="Data root"><code>{s.dataRoot}</code></KV>
+      </Card>
+      <Card title="Last completions" actions={<a class="btn" href="#/completion">Open Catcher</a>}>
+        {!done.data || done.data.items.length === 0 ? <Empty>Nothing waiting.</Empty> : done.data.items.slice(0, 4).map((i) => (
+          <div class="row" key={i.event.eventId}><Chip kind={i.event.kind === 'failed' ? 'bad' : i.event.kind === 'needsInput' ? 'review' : 'ok'}>{i.event.kind}</Chip> <strong>{i.projectName ?? 'unknown project'}</strong> <span class="muted small">{ago(i.event.occurredAt)}</span></div>
+        ))}
+        {done.data?.sources.map((x) => <div class="muted small" key={x.sourceTool}>{x.sourceTool}: {x.available ? 'receiving' : x.detail}</div>)}
+      </Card>
+      <Card title="Experiences">
+        <div class="row wrap"><a class="btn" href="#/mastershell">MasterShell</a><a class="btn" href="#/workspace">Ready Workspace</a><a class="btn" href="#/completion">Completion Catcher</a><a class="btn" href="#/forge">Text Forge</a></div>
       </Card>
       <Card title="MasterShell" actions={<a class="btn" href="#/mastershell">Open</a>}>
         <KV k="Active staging">{s.stagingActive}</KV>

@@ -53,6 +53,7 @@ public sealed class ProfileStore
         var routines = ReadList<AllowlistedRoutine>(dir, "routines.json", new[] { "routines", "items" }, issues, r => r.Id, ValidateRoutine);
         var projects = ReadList<ProjectRecord>(dir, "projects.json", new[] { "projects", "items" }, issues, p => p.Id, ValidateProject);
         var providers = ReadList<ProviderRecord>(dir, "providers.json", new[] { "providers", "items" }, issues, p => p.Id, p => string.IsNullOrWhiteSpace(p.Adapter) ? "adapter is required" : null);
+        var workspaces = ReadList<WorkspaceIntent>(dir, "workspaces.json", new[] { "workspaces", "items" }, issues, w => w.WorkspaceId, w => string.IsNullOrWhiteSpace(w.ProjectId) ? "projectId is required" : null);
         var hardware = ReadObject<HardwareProfile>(dir, "hardware.json", issues) ?? DefaultHardware();
         var privacy = ReadObject<PrivacySettings>(dir, "privacy.json", issues) ?? new PrivacySettings();
         var settings = ReadObject<RuntimeSettings>(dir, "settings.json", issues, optional: true) ?? new RuntimeSettings();
@@ -76,6 +77,8 @@ public sealed class ProfileStore
         foreach (var b in bindings)
             if (!actionIds.Contains(b.ActionId) && !builtinIds.Contains(b.ActionId))
                 issues.Add(new ProfileIssue("bindings.json", "warning", $"Binding references unknown action '{b.ActionId}'.", b.ActionId));
+        foreach (var w in workspaces)
+            if (projects.All(p => p.Id != w.ProjectId)) issues.Add(new ProfileIssue("workspaces.json", "warning", $"Workspace '{w.WorkspaceId}' references unknown project '{w.ProjectId}'.", w.WorkspaceId));
         foreach (var a in actions)
         {
             var b = bindings.FirstOrDefault(x => x.ActionId == a.Id);
@@ -83,7 +86,7 @@ public sealed class ProfileStore
                 issues.Add(new ProfileIssue("bindings.json", "warning", $"Binding for '{a.Id}' references unknown routine '{rid}'.", a.Id));
         }
 
-        var data = new ProfileData(actions, recipes, bindings, routines, projects, providers, hardware, privacy, settings, issues, DateTimeOffset.UtcNow);
+        var data = new ProfileData(actions, recipes, bindings, routines, projects, providers, hardware, privacy, settings, issues, DateTimeOffset.UtcNow) { Workspaces = workspaces };
         lock (_gate) _current = data;
 
         foreach (var i in issues.Where(i => i.Severity != "info"))

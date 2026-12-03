@@ -6,11 +6,17 @@ import { HardwarePage } from './pages/Hardware';
 import { LibraryPage } from './pages/Library';
 import { HistoryPage } from './pages/History';
 import { DiagnosticsPage } from './pages/Diagnostics';
+import { CompletionPage } from './pages/Completion';
+import { WorkspacePage } from './pages/Workspace';
+import { ForgePage } from './pages/Forge';
 import { onEvent } from './api';
 
 const pages = [
   { id: 'home', label: 'Home', view: Home },
   { id: 'mastershell', label: 'MasterShell', view: MasterShell },
+  { id: 'workspace', label: 'Workspace', view: WorkspacePage },
+  { id: 'completion', label: 'Catcher', view: CompletionPage },
+  { id: 'forge', label: 'Text Forge', view: ForgePage },
   { id: 'hardware', label: 'Hardware', view: HardwarePage },
   { id: 'library', label: 'Library', view: LibraryPage },
   { id: 'history', label: 'History', view: HistoryPage },
@@ -29,10 +35,11 @@ export function App() {
   const [connected, setConnected] = useState(false);
   const [theme, setTheme] = useState(initialTheme());
   const [review, setReview] = useState<string | null>(null);
+  const [caught, setCaught] = useState(false);
 
   useEffect(() => { startEvents(); window.addEventListener('hashchange', () => setPage(currentPage())); }, []);
   useEffect(() => onConnection(setConnected), []);
-  useEffect(() => onEvent((e) => { if (e.type === 'review.requested') setReview((e.payload as { transactionId: string }).transactionId); }), []);
+  useEffect(() => onEvent((e) => { if (e.type === 'completion.accepted') setCaught(true); if (e.type === 'completion.acked') setCaught(false); if (e.type === 'review.requested') setReview((e.payload as { transactionId: string }).transactionId); }), []);
   useEffect(() => {
     const el = document.documentElement;
     if (theme === 'auto') el.removeAttribute('data-theme'); else el.setAttribute('data-theme', theme);
@@ -55,6 +62,7 @@ export function App() {
         {pages.map((p) => (
           <a key={p.id} href={`#/${p.id}`} class={p.id === page ? 'active' : ''} aria-current={p.id === page ? 'page' : undefined}>{p.label}
             {p.id === 'mastershell' && review ? <span class="dot" title="Review requested" /> : null}
+            {p.id === 'completion' && caught ? <span class="dot" title="New completion" /> : null}
           </a>
         ))}
         <div class="spacer" />

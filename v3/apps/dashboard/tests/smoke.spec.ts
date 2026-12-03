@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const token = process.env.LOGICOOLJ_TEST_TOKEN ?? 'smoke-test-token';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const relay = process.env.LOGICOOLJ_RELAY_EXE ?? join(resolve(here, '..', '..', '..'), 'apps', 'hook-relay', 'LogiCoolJ.HookRelay', 'bin', 'Debug', 'net8.0-windows', 'LogiCoolJ.HookRelay.exe');
+const home = join(tmpdir(), 'logicoolj-tests', 'smoke');
 
 test.afterAll(async ({ request }) => {
   await request.post('/api/shutdown', { headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
@@ -19,6 +27,8 @@ test('Home shows devices, provider health, privacy and offline state', async ({ 
   await expect(page.getByText('Loopback only')).toBeVisible();
   await expect(page.getByText('Provider health')).toBeVisible();
   await expect(page.getByText('Live')).toBeVisible();
+  await expect(page.getByTestId('mode-banner')).toContainText('Hardware mode: Simulator');
+  await expect(page.getByTestId('takeover')).toBeVisible();
 });
 
 test('MasterShell: stage, review, approve, run, result', async ({ page }) => {
@@ -70,4 +80,37 @@ test('Library search and Diagnostics recovery', async ({ page }) => {
   await page.goto(`/?token=${token}#/diagnostics`);
   await page.getByTestId('recover-reload-profile').click();
   await expect(page.getByText(/Profile reloaded/)).toBeVisible();
+});
+
+test('Workspace reports missing items with retry and never opens anything real', async ({ page }) => {
+  await page.goto(`/?token=${token}#/workspace`);
+  await page.getByTestId('open-workspace-smoke').click();
+  await expect(page.getByTestId('item-gone-folder')).toContainText('missing');
+  await expect(page.getByTestId('item-ghost-app')).toContainText('missing');
+  await expect(page.getByText('partial')).toBeVisible();
+  await expect(page.getByTestId('item-ghost-app').getByRole('button', { name: 'Retry' })).toBeVisible();
+});
+
+test('Text Forge transforms offline, keeps the original and shows the route', async ({ page }) => {
+  await page.goto(`/?token=${token}#/forge`);
+  await page.getByTestId('forge-input').fill('call the bank, email Sam and then book travel');
+  await page.getByTestId('forge-template').selectOption('checklist');
+  await page.getByTestId('forge-run').click();
+  await expect(page.getByText('Local · deterministic template').first()).toBeVisible();
+  await expect(page.getByText('[ ] Book').first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Original' })).toBeVisible();
+  await page.getByTestId('forge-template').selectOption('ai-cloud-rewrite');
+  await page.getByTestId('forge-run').click();
+  await expect(page.getByText(/Blocked/).first()).toBeVisible();
+});
+
+test('Completion Catcher: a hook relay round trip shows up and can be acknowledged', async ({ page }) => {
+  const payload = JSON.stringify({ hook_event_name: 'Stop', session_id: 'smoke-session', cwd: join(home, 'work', 'alpha').split(String.fromCharCode(92)).join('/'), last_assistant_message: 'done' });
+  const r = spawnSync(relay, [], { input: payload, env: { ...process.env, LOGICOOLJ_HOME: home }, encoding: 'utf8' });
+  expect(r.status).toBe(0);
+  await page.goto(`/?token=${token}#/completion`);
+  await expect(page.getByTestId('completion-table')).toContainText('Finished', { timeout: 15_000 });
+  await expect(page.getByTestId('completion-table')).toContainText('Alpha');
+  await page.getByTestId('ack').first().click();
+  await expect(page.getByText('Nothing waiting')).toBeVisible();
 });

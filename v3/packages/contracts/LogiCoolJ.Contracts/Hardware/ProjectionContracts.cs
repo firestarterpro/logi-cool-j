@@ -6,7 +6,7 @@ namespace LogiCoolJ.Contracts.Hardware;
 public enum SlotRole { Pinned, Suggestion, Workspace, Empty }
 
 /// <summary>Visual state shared by tiles, edge glow and the Dashboard preview.</summary>
-public enum LiveState { Idle, Current, Stale, Offline, Waiting, Running, Completed, Failed, NeedsReview, NeedsInput }
+public enum LiveState { Idle, Current, Stale, Offline, Waiting, Running, Completed, Failed, NeedsReview, NeedsInput, Armed }
 
 public sealed record SlotAssignment(int TileIndex, SlotRole Role, string? ActionId, string? Label, string? Icon, LiveState State, string? Badge);
 
@@ -25,12 +25,17 @@ public sealed record HardwareProfile(
     int Brightness,
     bool EdgeGlowEnabled);
 
+/// <summary>Current view plus the armed tile (null when nothing is armed). Armed means a consequential item awaits a second press.</summary>
+public sealed record ProjectionState(SurfaceView View, int? ArmedTile);
+
 /// <summary>Runtime side: turns views and live state into render batches and routes gestures to invocations.</summary>
 public interface IHardwareProjection
 {
     SurfaceView CurrentView { get; }
     IReadOnlyList<string> ViewStack { get; }
     int? SelectedTile { get; }
+    /// <summary>Current view and armed tile, for previews and tests.</summary>
+    ProjectionState Preview();
 
     event EventHandler<SurfaceView>? ViewChanged;
 

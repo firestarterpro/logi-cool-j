@@ -61,8 +61,8 @@
         },
         {
           "tileIndex": 6,
-          "role": "Pinned",
-          "actionId": "example.morning-check",
+          "role": "pinned",
+          "actionId": "catcher.open",
           "label": null,
           "icon": null,
           "state": "idle",
@@ -117,6 +117,24 @@
           "actionId": "nav.home",
           "label": "Home",
           "icon": "home",
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 2,
+          "role": "pinned",
+          "actionId": "workspace.show",
+          "label": null,
+          "icon": null,
+          "state": "idle",
+          "badge": null
+        },
+        {
+          "tileIndex": 3,
+          "role": "pinned",
+          "actionId": "forge.show",
+          "label": null,
+          "icon": null,
           "state": "idle",
           "badge": null
         }

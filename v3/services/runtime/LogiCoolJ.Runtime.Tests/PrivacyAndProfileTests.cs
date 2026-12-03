@@ -111,7 +111,7 @@ public class ProfileTests
 {
     private static (ProfileStore Store, DiagnosticsService Diag, string Dir) Make(Action<string>? seed = null)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "logicoolj-tests", "profile-" + Guid.NewGuid().ToString("N")[..8]);
+        var dir = TestRoot.Sub("profile-" + Guid.NewGuid().ToString("N")[..8]);
         var root = new DataRoot(dir); root.EnsureCreated();
         seed?.Invoke(root.Profile);
         var diag = new DiagnosticsService(null);
@@ -186,7 +186,7 @@ public class ProfileTests
     [Fact]
     public void Data_root_has_the_nine_folders_and_honors_the_override()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "logicoolj-tests", "root-" + Guid.NewGuid().ToString("N")[..8]);
+        var dir = TestRoot.Sub("root-" + Guid.NewGuid().ToString("N")[..8]);
         var prior = Environment.GetEnvironmentVariable(DataRoot.EnvVar);
         try
         {
@@ -204,7 +204,7 @@ public class ProfileTests
     [Fact]
     public void Jsonl_appenders_write_one_record_per_line()
     {
-        var path = Path.Combine(Path.GetTempPath(), "logicoolj-tests", "jsonl-" + Guid.NewGuid().ToString("N")[..8], "x.jsonl");
+        var path = TestRoot.Sub("jsonl-" + Guid.NewGuid().ToString("N")[..8], "x.jsonl");
         var log = new JsonlLog(path);
         log.Append(new { a = 1 }); log.Append(new { a = 2 }); log.Append(new { a = 3 });
         Assert.Equal(3, File.ReadAllLines(path).Length);

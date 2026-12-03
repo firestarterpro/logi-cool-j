@@ -1,0 +1,50 @@
+{
+  "workspaces": [
+    {
+      "workspaceId": "workspace-alpha",
+      "projectId": "example-alpha",
+      "items": [
+        {
+          "itemId": "folder",
+          "kind": "projectFolder",
+          "label": "Project folder",
+          "target": "{root}",
+          "required": true,
+          "order": 1
+        },
+        {
+          "itemId": "terminal",
+          "kind": "terminal",
+          "label": "Terminal",
+          "target": "{root}",
+          "required": true,
+          "order": 2
+        },
+        {
+          "itemId": "readme",
+          "kind": "file",
+          "label": "README",
+          "target": "README.md",
+          "required": false,
+          "order": 3
+        },
+        {
+          "itemId": "docs",
+          "kind": "url",
+          "label": "Docs",
+          "target": "https://example.invalid/alpha",
+          "required": false,
+          "order": 4
+        },
+        {
+          "itemId": "notes",
+          "kind": "tool",
+          "label": "Notes",
+          "target": "notepad.exe",
+          "required": false,
+          "order": 5
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 // Hand-written mirror of the C# Dashboard API DTOs (v3/apps/host/LogiCoolJ.Host/Api/Dtos.cs and the Contracts records).
 // camelCase JSON; enums are camelCase strings. Keep in step with the C# side.
 
-export type LiveState = 'idle' | 'current' | 'stale' | 'offline' | 'waiting' | 'running' | 'completed' | 'failed' | 'needsReview' | 'needsInput';
+export type LiveState = 'idle' | 'current' | 'stale' | 'offline' | 'waiting' | 'running' | 'completed' | 'failed' | 'needsReview' | 'needsInput' | 'armed';
 export type SlotRole = 'pinned' | 'suggestion' | 'workspace' | 'empty';
 export type StagingState = 'draft' | 'staged' | 'approved' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'expired' | 'invalidated';
 export type InvocationOutcome = 'done' | 'staged' | 'needsReview' | 'blocked' | 'failed' | 'unavailable';
@@ -32,7 +32,7 @@ export interface Device { deviceId: string; kind: string; name: string; state: s
 export interface Provider { providerId: string; name: string; kind: string; availability: Availability; lastObservedAt: string | null; detail: string | null; source: string | null }
 export interface ProfileIssue { file: string; severity: 'info' | 'warning' | 'error'; message: string; location: string | null }
 export interface AppState {
-  version: string; hardwareMode: string; dataRoot: string; offline: boolean; networkPolicy: string;
+  version: string; hardwareMode: string; logitechProcesses: string[]; canTakeOver: boolean; dataRoot: string; offline: boolean; networkPolicy: string;
   devices: Device[]; providers: Provider[];
   privacy: { outboundEnabled: boolean; defaultRoute: string; confidentialPatterns: number; statement: string };
   counts: { actions: number; recipes: number; bindings: number; routines: number; projects: number; providers: number };
@@ -75,3 +75,25 @@ export interface Diagnostics { events: DiagnosticEvent[]; recovery: RecoveryActi
 
 export interface WsEvent { type: string; at: string; payload: unknown }
 export interface ApiError { code: string; message: string }
+
+export type CompletionKind = 'completed' | 'failed' | 'needsInput' | 'stale' | 'unavailable';
+export interface CompletionEvent {
+  eventId: string; sourceTool: string; kind: CompletionKind; dedupeKey: string; sessionId: string | null; projectId: string | null;
+  workingDirectory: string | null; summary: string | null; window: WindowRef | null; occurredAt: string; receivedAt: string;
+}
+export interface CompletionItem { event: CompletionEvent; ageSeconds: number; stale: boolean; windowVerified: boolean; projectName: string | null }
+export interface CompletionSourceHealth { sourceTool: string; available: boolean; lastObservedAt: string | null; detail: string | null }
+export interface CompletionState { items: CompletionItem[]; sources: CompletionSourceHealth[] }
+
+export type WorkspaceItemKind = 'projectFolder' | 'file' | 'terminal' | 'conversation' | 'tool' | 'url';
+export type WorkspaceItemOutcome = 'pending' | 'reused' | 'opened' | 'missing' | 'failed' | 'skipped';
+export interface WorkspaceItem { itemId: string; kind: WorkspaceItemKind; label: string; target: string; required: boolean; order: number }
+export interface WorkspaceItemResult { itemId: string; outcome: WorkspaceItemOutcome; window: WindowRef | null; detail: string | null; elapsed: string }
+export interface WorkspaceReport { workspaceId: string; projectId: string; items: WorkspaceItemResult[]; complete: boolean; finishedAt: string }
+export interface WorkspaceInfo { workspaceId: string; projectId: string; projectName: string | null; items: WorkspaceItem[]; report: WorkspaceReport | null }
+
+export interface TransformTemplate { templateId: string; name: string; description: string; engine: 'deterministic' | 'localAi' | 'cloudAi'; actionId: string | null }
+export interface TransformResult {
+  requestId: string; templateId: string; originalText: string; outputText: string; engine: string; route: string; routeLabel: string; notes: string[]; createdAt: string;
+}
+export interface ForgeState { templates: TransformTemplate[]; current: TransformResult | null; history: TransformResult[] }

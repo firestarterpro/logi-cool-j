@@ -6,6 +6,19 @@ using LogiCoolJ.Runtime.Storage;
 
 namespace LogiCoolJ.Runtime.Tests;
 
+/// <summary>One stable test root per run: %TEMP%\logicoolj-tests\run. It is emptied once at the start of each run (it is ours); nothing outside it is touched.</summary>
+public static class TestRoot
+{
+    private static readonly Lazy<string> Root = new(() =>
+    {
+        var r = Path.Combine(Path.GetTempPath(), "logicoolj-tests", "run");
+        if (Directory.Exists(r)) { try { Directory.Delete(r, true); } catch (IOException) { } }
+        Directory.CreateDirectory(r);
+        return r;
+    });
+    public static string Sub(params string[] parts) => Path.Combine(new[] { Root.Value }.Concat(parts).ToArray());
+}
+
 public sealed class FakeClock : TimeProvider
 {
     private DateTimeOffset _now = new(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
@@ -34,7 +47,8 @@ public sealed class FakeWindowApi : IWindowApi
     public WindowRef? Get(long hwnd) => Windows.GetValueOrDefault(hwnd);
     public bool IsAlive(long hwnd, int processId) => Alive.Contains(hwnd) && Windows.TryGetValue(hwnd, out var w) && w.ProcessId == processId;
     public bool Activate(long hwnd) { Activated.Add(hwnd); return true; }
-    public IReadOnlyList<WindowRef> ListTopLevel() => Windows.Values.ToList();
+    public int ListCalls;
+    public IReadOnlyList<WindowRef> ListTopLevel() { Interlocked.Increment(ref ListCalls); return Windows.Values.ToList(); }
     public WindowRef Add(long hwnd, int pid, string process, string title, bool alive = true)
     {
         var w = new WindowRef(hwnd, pid, process, title, DateTimeOffset.UtcNow);
@@ -48,9 +62,11 @@ public sealed class FakeLauncher : ISystemLauncher
     public List<string> Launched { get; } = new();
     public List<string> Urls { get; } = new();
     public List<string> Terminals { get; } = new();
-    public void Launch(string path, string? args, string? workingDirectory) => Launched.Add(path);
+    public Func<string, bool>? FailLaunch { get; set; }
+    public bool FailTerminal { get; set; }
+    public void Launch(string path, string? args, string? workingDirectory) { if (FailLaunch?.Invoke(path) == true) throw new IOException("fail"); Launched.Add(path); }
     public void OpenUrl(string url) => Urls.Add(url);
-    public void OpenTerminal(string workingDirectory) => Terminals.Add(workingDirectory);
+    public void OpenTerminal(string workingDirectory) { if (FailTerminal) throw new IOException("fail"); Terminals.Add(workingDirectory); }
 }
 
 public sealed class CountingRunner : IProcessRunner
@@ -107,7 +123,7 @@ public sealed class Rig : IAsyncDisposable
 
     public static async Task<Rig> CreateAsync(Action<string>? tweakProfile = null, bool startHardware = true)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "logicoolj-tests", Guid.NewGuid().ToString("N")[..10]);
+        var dir = TestRoot.Sub(Guid.NewGuid().ToString("N")[..10]);
         var rig = new Rig(dir, tweakProfile, startHardware);
         await rig.Rt.StartAsync();
         return rig;
@@ -141,6 +157,6 @@ public sealed class Rig : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await Rt.DisposeAsync();
-        // Temp data roots under %TEMP%\logicoolj-tests are left in place (no permanent deletion); recycle that folder when done.
+        // Test roots live under the temp logicoolj-tests/run folder, which is emptied once per run.
     }
 }

@@ -2,7 +2,10 @@ using System.Text.RegularExpressions;
 using LogiCoolJ.Contracts.Hardware;
 using LogiCoolJ.Contracts.Runtime;
 using LogiCoolJ.Runtime.Actions;
+using LogiCoolJ.Runtime.Completion;
 using LogiCoolJ.Runtime.Context;
+using LogiCoolJ.Runtime.Forge;
+using LogiCoolJ.Runtime.Workspace;
 using LogiCoolJ.Runtime.Diagnostics;
 using LogiCoolJ.Runtime.Hardware;
 using LogiCoolJ.Runtime.Privacy;
@@ -46,6 +49,9 @@ public sealed class LogiRuntime : IAsyncDisposable
     public DelegatingSecretBroker SecretBroker { get; }
     public IHardwareService Hardware { get; }
     public HardwareProjection Projection { get; }
+    public CompletionEngine Completion { get; }
+    public WorkspaceManager Workspaces { get; }
+    public ForgeEngine Forge { get; }
     public RecoveryCatalog Recovery { get; }
     public IClipboardAccess Clipboard { get; }
     public ISystemLauncher Launcher { get; }
@@ -89,6 +95,15 @@ public sealed class LogiRuntime : IAsyncDisposable
         Hardware = options.Hardware;
         Projection = new HardwareProjection(Hardware, () => Profile.Current, Invoker, Staging, Time, Diagnostics, Events);
         Projection.RegisterDynamicView(MasterShellView.ViewId, () => MasterShellView.Build(Staging));
+        Completion = new CompletionEngine(Root, Projects, Context, () => Profile.Current, Privacy, Diagnostics, Events, Time, HistoryLog);
+        Workspaces = new WorkspaceManager(() => Profile.Current, windows, Launcher, Diagnostics, Events, Time);
+        Forge = new ForgeEngine(Privacy, new JsonlLog(Path.Combine(Root.History, "forge.jsonl")), Time);
+        var forgeState = new ForgeViewState();
+        Projection.RegisterDynamicView(ViewIds.Catcher, () => CatcherView.Build(Completion));
+        Projection.RegisterDynamicView(ViewIds.Workspace, () => WorkspaceView.Build(Workspaces));
+        Projection.RegisterDynamicView(ViewIds.Forge, () => ForgeView.Build(Forge, forgeState));
+        new ExperienceBuiltins(Completion, Workspaces, Forge, forgeState, Clipboard, () => Profile.Current, () => Projection, Context).Register(Builtins);
+        Completion.Changed += (_, _) => UpdateCatcherAlert();
         Recovery = new RecoveryCatalog();
         RegisterRecovery();
         Profile.Reloaded += (_, _) => OnProfileReloaded();
@@ -104,6 +119,17 @@ public sealed class LogiRuntime : IAsyncDisposable
             _ownerPatternsSource = src;
         }
         return _ownerPatterns;
+    }
+
+    private void UpdateCatcherAlert()
+    {
+        var items = Completion.Items();
+        var state = items.Any(i => i.Event.Kind == CompletionKind.NeedsInput) ? LiveState.NeedsInput
+            : items.Any(i => i.Event.Kind == CompletionKind.Failed) ? LiveState.Failed
+            : items.Count > 0 ? LiveState.Completed : LiveState.Idle;
+        // Edge glow + badge on the Catcher tile only: no view change, no focus change.
+        _ = Projection.SetLiveStateAsync("catcher.open", state, items.Count == 0 ? null : Math.Min(items.Count, 99).ToString(), CancellationToken.None);
+        _ = Projection.RefreshAsync();
     }
 
     private void OnProfileReloaded()
@@ -131,6 +157,7 @@ public sealed class LogiRuntime : IAsyncDisposable
         Profile.Load();
         Staging.LoadPersisted();
         Projection.Attach();
+        Completion.Start();
         await Providers.CheckAllAsync(ct).ConfigureAwait(false);
         if (_options.StartHardware)
         {
@@ -149,6 +176,7 @@ public sealed class LogiRuntime : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Completion.Dispose();
         Projection.Dispose();
         try { await Hardware.StopAsync(CancellationToken.None).ConfigureAwait(false); } catch { }
         await Hardware.DisposeAsync().ConfigureAwait(false);

@@ -83,3 +83,11 @@ pre.err { border-color: var(--bad); }
 .slot.sel { border-color: var(--accent); background: var(--info-bg); } .slot.role-pinned { border-left: 3px solid var(--accent); } .slot.role-suggestion { border-left: 3px dashed var(--review); }
 .tabs { display: flex; gap: 4px; } .tabs .on { background: var(--accent); color: var(--accent-text); }
 details summary { cursor: pointer; color: var(--muted); }
+.forge-grid { display: grid; grid-template-columns: minmax(280px, 400px) 1fr; gap: 12px; align-items: start; }
+.forge-grid .wide-forge { grid-column: 2; } .forge-grid > :last-child { grid-column: 1 / -1; }
+.sbs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .sbs > div { min-width: 0; }
+pre.diff { max-height: 360px; } .d-add { background: var(--ok-bg); color: var(--ok); } .d-del { background: var(--bad-bg); color: var(--bad); text-decoration: line-through; }
+.mode-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); grid-column: 1 / -1; }
+.mode-banner.direct { border-color: var(--ok); } .mode-banner.sim { border-color: var(--info); }
+.mode-banner strong.big { font-size: 16px; }
+@media (max-width: 900px) { .forge-grid, .sbs { grid-template-columns: 1fr; } .forge-grid .wide-forge { grid-column: auto; } }

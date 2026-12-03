@@ -16,7 +16,7 @@ public class RecipeTests
         public Task<InvocationResult> InvokeAsync(InvocationRequest request, CancellationToken ct) => Task.Run(async () =>
         {
             var start = DateTimeOffset.UtcNow;
-            await Task.Delay(300, ct);
+            await Task.Delay(400, ct);
             lock (Spans) Spans[request.ActionId] = (start, DateTimeOffset.UtcNow);
             return new InvocationResult(request.ActionId, Fail.Contains(request.ActionId) ? InvocationOutcome.Failed : InvocationOutcome.Done, "m", null, null);
         });
@@ -43,7 +43,7 @@ public class RecipeTests
         Assert.Equal(InvocationOutcome.Done, r.Outcome);
         Assert.True(inv.Spans["a"].Start < inv.Spans["b"].End && inv.Spans["b"].Start < inv.Spans["a"].End, "a and b overlap");
         Assert.True(inv.Spans["c"].Start >= inv.Spans["a"].End && inv.Spans["c"].Start >= inv.Spans["b"].End, "c starts after both");
-        Assert.True(sw.ElapsedMilliseconds < 850, $"parallel run took {sw.ElapsedMilliseconds} ms");
+        Assert.True(sw.ElapsedMilliseconds < 1150, $"parallel run took {sw.ElapsedMilliseconds} ms");
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public class InvokerTests
         var home = rig.Rt.Projection.CurrentView;
         var pinnedBefore = home.Slots.Where(s => s.Role == SlotRole_Pinned).Select(s => s.ActionId).ToList();
         await rig.Rt.Projection.SetSuggestionsAsync(new[] { "example.open-docs", "example.old-thing", "example.provider-ping" }, default);
-        var preview = rig.Rt.Projection.Preview();
+        var preview = rig.Rt.Projection.RenderPreview();
         var byTile = preview.Tiles.ToDictionary(t => t.Index);
         Assert.Equal("example.open-docs", byTile[3].Slot.ActionId);
         Assert.Equal("example.old-thing", byTile[4].Slot.ActionId);

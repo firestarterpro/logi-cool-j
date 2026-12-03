@@ -22,6 +22,8 @@ public interface IPrivacyRouter
 {
     PrivacyDecision Classify(string text, bool ownerMarkedConfidential, string intendedDestination);
     string Redact(string text, PrivacyDecision decision);
+    /// <summary>Classify as local and redact when secret or confidential. Used before anything is persisted.</summary>
+    string RedactForStorage(string text);
 }
 
 // ---------- Workspace ----------

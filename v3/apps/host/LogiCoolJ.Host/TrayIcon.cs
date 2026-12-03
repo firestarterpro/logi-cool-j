@@ -9,7 +9,7 @@ public sealed class TrayIcon : IDisposable
     private readonly NotifyIcon _icon;
     private readonly Icon _drawn;
 
-    public TrayIcon(Action open, Action handBack, Action reconnect, Action quit)
+    public TrayIcon(Action open, Action handBack, Action reconnect, Func<Task> takeOver, Action quit)
     {
         using var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
@@ -24,6 +24,7 @@ public sealed class TrayIcon : IDisposable
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open Dashboard", null, (_, _) => open());
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Take over from Logitech (close Options+ first)", null, async (_, _) => await takeOver());
         menu.Items.Add("Hand back to Logitech", null, (_, _) => handBack());
         menu.Items.Add("Reconnect devices", null, (_, _) => reconnect());
         menu.Items.Add(new ToolStripSeparator());

@@ -513,6 +513,330 @@
         "badge": null,
         "liveStateMapping": null
       }
+    },
+    {
+      "id": "catcher.open",
+      "name": "Completion Catcher",
+      "description": "Show finished and waiting agent work.",
+      "category": "Status / Live State",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 2",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "check",
+        "colorToken": null,
+        "label": "Catcher",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "catcher.return",
+      "name": "Catcher: return to work",
+      "description": "Activate the verified window of a completion.",
+      "category": "Open / Navigate",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 2",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "return",
+        "colorToken": null,
+        "label": "Return",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "catcher.ack",
+      "name": "Catcher: acknowledge",
+      "description": "Dismiss a completion.",
+      "category": "Status / Live State",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 2",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "check",
+        "colorToken": null,
+        "label": "Ack",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "workspace.show",
+      "name": "Ready Workspace",
+      "description": "Show workspaces.",
+      "category": "Context / Mode",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 2",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "home",
+        "colorToken": null,
+        "label": "Workspace",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "workspace.open",
+      "name": "Open workspace",
+      "description": "Prepare a workspace: folder, terminal, files, tools.",
+      "category": "Macro / Recipe",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "local-write",
+      "confirmation": "review",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 2",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "home",
+        "colorToken": null,
+        "label": "Open",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "forge.show",
+      "name": "Text Forge",
+      "description": "Show text templates.",
+      "category": "AI Query / Transform",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 2",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "FG",
+        "colorToken": null,
+        "label": "Forge",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "forge.transform",
+      "name": "Forge: transform",
+      "description": "Transform clipboard text with a deterministic template.",
+      "category": "AI Query / Transform",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 2",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "FG",
+        "colorToken": null,
+        "label": "Forge",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "forge.copy",
+      "name": "Forge: copy result",
+      "description": "Copy the transformed text.",
+      "category": "Copy / Paste Prompt",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 2",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "copy",
+        "colorToken": null,
+        "label": "Copy",
+        "badge": null,
+        "liveStateMapping": null
+      }
+    },
+    {
+      "id": "forge.restore-original",
+      "name": "Forge: restore original",
+      "description": "Copy the original text back.",
+      "category": "Copy / Paste Prompt",
+      "secondaryCategories": [],
+      "providerId": "logi",
+      "ownerProjectId": null,
+      "inputs": [],
+      "output": null,
+      "risk": "read",
+      "confirmation": "none",
+      "surfaces": [
+        "keypad",
+        "dashboard"
+      ],
+      "contexts": [],
+      "composable": true,
+      "readiness": "working",
+      "evidence": [
+        {
+          "projectId": "example-alpha",
+          "path": "docs/example.md",
+          "locator": "section 2",
+          "type": "project-file"
+        }
+      ],
+      "migrationNotes": null,
+      "display": {
+        "icon": "back",
+        "colorToken": null,
+        "label": "Original",
+        "badge": null,
+        "liveStateMapping": null
+      }
     }
   ]
 }

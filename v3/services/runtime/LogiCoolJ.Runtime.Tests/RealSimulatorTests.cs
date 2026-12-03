@@ -13,7 +13,7 @@ public class RealSimulatorTests
     [Fact]
     public async Task Projection_renders_to_the_real_simulator_and_routes_its_gestures()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "logicoolj-tests", "rs-" + Guid.NewGuid().ToString("N")[..8]);
+        var dir = TestRoot.Sub("rs-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(Path.Combine(dir, "profile"));
         foreach (var f in Directory.GetFiles(Rig.FindExampleProfile(), "*.json")) File.Copy(f, Path.Combine(dir, "profile", Path.GetFileName(f)));
         var sim = new SimulatedHardwareService();

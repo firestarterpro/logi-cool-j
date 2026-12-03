@@ -24,7 +24,7 @@ public sealed record CountsDto(int Actions, int Recipes, int Bindings, int Routi
 public sealed record ProfileStateDto(int Errors, int Warnings, DateTimeOffset LoadedAt, IReadOnlyList<ProfileIssue> Issues);
 
 public sealed record StateDto(
-    string Version, string HardwareMode, string DataRoot, bool Offline, string NetworkPolicy,
+    string Version, string HardwareMode, IReadOnlyList<string> LogitechProcesses, bool CanTakeOver, string DataRoot, bool Offline, string NetworkPolicy,
     IReadOnlyList<DeviceDto> Devices, IReadOnlyList<ProviderDto> Providers, PrivacyStateDto Privacy,
     CountsDto Counts, ProfileStateDto Profile, int StagingActive, int StagingNeedsReview, string HardwareView, IReadOnlyList<string> ViewStack);
 
@@ -51,3 +51,9 @@ public sealed record HardwareDto(
 
 public sealed record DiagnosticsDto(IReadOnlyList<DiagnosticEvent> Events, IReadOnlyList<object> Recovery, IReadOnlyList<ProfileIssue> ProfileIssues);
 public sealed record ErrorDto(string Code, string Message);
+
+public sealed record RetryBody(IReadOnlyList<string>? ItemIds);
+public sealed record ForgeBody(string TemplateId, string? Text, bool? Confidential);
+public sealed record CompletionDto(IReadOnlyList<LogiCoolJ.Runtime.Completion.CompletionItem> Items, IReadOnlyList<CompletionSourceHealth> Sources);
+public sealed record WorkspaceDto(string WorkspaceId, string ProjectId, string? ProjectName, IReadOnlyList<WorkspaceItem> Items, WorkspaceReport? Report);
+public sealed record ForgeDto(IReadOnlyList<TransformTemplate> Templates, TransformResult? Current, IReadOnlyList<TransformResult> History);

@@ -1,5 +1,6 @@
 using LogiCoolJ.Contracts.Hardware;
 using LogiCoolJ.Contracts.Library;
+using LogiCoolJ.Contracts.Runtime;
 
 namespace LogiCoolJ.Runtime.Profile;
 
@@ -18,6 +19,13 @@ public sealed class RuntimeSettings
     public int DefaultTimeoutSeconds { get; set; } = 60;
     public int MaxOutputBytes { get; set; } = 64 * 1024;
     public string? DefaultShell { get; set; }
+    /// <summary>Minutes before an unacknowledged completion is shown as stale.</summary>
+    public int CompletionStaleMinutes { get; set; } = 30;
+    /// <summary>Hours without any event before the completion source is reported unavailable.</summary>
+    public int CompletionSourceStaleHours { get; set; } = 24;
+    public bool CompletionIncludeSubagents { get; set; }
+    /// <summary>Editor used for workspace files (default: the Windows default app).</summary>
+    public string? EditorPath { get; set; }
 }
 
 public sealed class PrivacySettings
@@ -44,6 +52,7 @@ public sealed record ProfileData(
     IReadOnlyList<ProfileIssue> Issues,
     DateTimeOffset LoadedAt)
 {
+    public IReadOnlyList<WorkspaceIntent> Workspaces { get; init; } = Array.Empty<WorkspaceIntent>();
     public LibraryAction? FindAction(string id) => Actions.FirstOrDefault(a => a.Id == id);
     public LibraryRecipe? FindRecipe(string id) => Recipes.FirstOrDefault(r => r.Id == id);
     public ActionBinding? FindBinding(string actionId) => Bindings.FirstOrDefault(b => b.ActionId == actionId);

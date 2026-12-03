@@ -103,7 +103,9 @@ public sealed class PrivacyRouter : IPrivacyRouter
     }
 
     /// <summary>Convenience: classify as local and redact when sensitive. Used before anything is persisted.</summary>
-    public string RedactForStorage(string text, bool ownerMarkedConfidential = false)
+    public string RedactForStorage(string text) => RedactForStorage(text, false);
+
+    public string RedactForStorage(string text, bool ownerMarkedConfidential)
     {
         var d = Classify(text, ownerMarkedConfidential, LocalDestination);
         return d.Sensitivity is Sensitivity.Secret or Sensitivity.Confidential ? Redact(text, d) : text;

@@ -1,0 +1,14 @@
+{
+  "_comment": "Synthetic example of the Claude Code settings.json hooks block for the Logi Cool J completion relay. Replace the path with where LogiCoolJ.HookRelay.exe really lives. Merge this by hand into your own settings.json; Logi Cool J never edits it.",
+  "hooks": {
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "C:\Example\LogiCoolJ\LogiCoolJ.HookRelay.exe" } ] }
+    ],
+    "Notification": [
+      { "hooks": [ { "type": "command", "command": "C:\Example\LogiCoolJ\LogiCoolJ.HookRelay.exe" } ] }
+    ],
+    "StopFailure": [
+      { "hooks": [ { "type": "command", "command": "C:\Example\LogiCoolJ\LogiCoolJ.HookRelay.exe" } ] }
+    ]
+  }
+}

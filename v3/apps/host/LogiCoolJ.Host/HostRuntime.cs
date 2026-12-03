@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using LogiCoolJ.Host.Api;
 using LogiCoolJ.Runtime;
+using LogiCoolJ.Runtime.Hardware;
 using LogiCoolJ.Runtime.Storage;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -22,18 +23,21 @@ public sealed class HostRuntime : IAsyncDisposable
     public WebApplication App { get; }
     public string Token { get; }
     public int Port { get; }
-    public string HardwareMode { get; }
+    public SwitchableHardware Hardware { get; }
+    public HardwareFactory Factory { get; }
+    public string HardwareMode => Hardware.Mode;
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public bool DashboardServedByKestrel { get; }
     public TaskCompletionSource ShutdownRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private HostRuntime(LogiRuntime rt, WebApplication app, string token, int port, string mode, bool served)
-    { Runtime = rt; App = app; Token = token; Port = port; HardwareMode = mode; DashboardServedByKestrel = served; }
+    private HostRuntime(LogiRuntime rt, WebApplication app, string token, int port, SwitchableHardware hw, HardwareFactory factory, bool served)
+    { Runtime = rt; App = app; Token = token; Port = port; Hardware = hw; Factory = factory; DashboardServedByKestrel = served; }
 
     public static async Task<HostRuntime> StartAsync(HostOptions opts, DataRoot root)
     {
-        var (hw, mode, started) = await HardwareFactory.CreateAsync(opts.Hardware, _ => { });
-        var rt = new LogiRuntime(new RuntimeOptions { DataRoot = root, Hardware = hw, StartHardware = !started });
+        var factory = new HardwareFactory(_ => { });
+        var hw = await factory.CreateAsync(opts.Hardware);
+        var rt = new LogiRuntime(new RuntimeOptions { DataRoot = root, Hardware = hw, StartHardware = !factory.StartedAlready });
         await rt.StartAsync();
 
         var token = opts.Token ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
@@ -50,7 +54,7 @@ public sealed class HostRuntime : IAsyncDisposable
         var app = builder.Build();
 
         HostRuntime? self = null;
-        var api = new DashboardApi(rt, token, mode, () => self?.ShutdownRequested.TrySetResult());
+        var api = new DashboardApi(rt, token, hw, factory, () => self?.ShutdownRequested.TrySetResult());
 
         var dashDir = opts.ResolveDashboardDir();
         var serve = opts.ServeDashboard && Directory.Exists(dashDir);
@@ -66,7 +70,7 @@ public sealed class HostRuntime : IAsyncDisposable
         var port = new Uri(addr).Port;
         api.AllowOrigin($"http://127.0.0.1:{port}");
         api.AllowOrigin($"http://localhost:{port}");
-        self = new HostRuntime(rt, app, token, port, mode, serve);
+        self = new HostRuntime(rt, app, token, port, hw, factory, serve);
         return self;
     }
 

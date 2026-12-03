@@ -89,6 +89,9 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
     }
 
     /// <summary>Completes when every queued gesture or refresh has been processed (tests, shutdown).</summary>
+    /// <summary>Re-resolve the current dynamic view and render (state behind a dynamic view changed).</summary>
+    public Task RefreshAsync() { Enqueue(() => RefreshIfDynamicAsync()); return Task.CompletedTask; }
+
     public Task WhenIdleAsync() { lock (_gate) return _tail; }
 
     public void OnProfileReloaded()
@@ -360,6 +363,15 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
             }
             if (!commit) { await RenderAsync(CancellationToken.None).ConfigureAwait(false); return; }
         }
+        // Choose is the deliberate step for select-only tiles and copies after a Forge transform.
+        if (slot.ActionId == "catcher.item") { await InvokeSlotAsync(slot with { ActionId = "catcher.return" }, args, InvocationSource.Dialpad).ConfigureAwait(false); return; }
+        if (slot.ActionId == "workspace.item") { await InvokeSlotAsync(slot with { ActionId = "workspace.open" }, args, InvocationSource.Dialpad).ConfigureAwait(false); return; }
+        if (slot.ActionId == "forge.transform")
+        {
+            await InvokeSlotAsync(slot, args, InvocationSource.Dialpad).ConfigureAwait(false);
+            await InvokeSlotAsync(slot with { ActionId = "forge.copy" }, args, InvocationSource.Dialpad).ConfigureAwait(false);
+            return;
+        }
         await InvokeSlotAsync(slot, args, InvocationSource.Dialpad).ConfigureAwait(false);
     }
 
@@ -391,6 +403,11 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
             lock (_gate)
                 if (_selected is { } sel && _currentArgs.TryGetValue(sel, out var sa) && sa.TryGetValue("transactionId", out var tid)) a["transactionId"] = tid;
         }
+        if (id.StartsWith("catcher.", StringComparison.Ordinal) || id.StartsWith("workspace.", StringComparison.Ordinal) || id.StartsWith("forge.", StringComparison.Ordinal))
+        {
+            lock (_gate)
+                if (_selected is { } sel2 && _currentArgs.TryGetValue(sel2, out var sa2)) foreach (var kv in sa2) a.TryAdd(kv.Key, kv.Value);
+        }
         InvocationResult result;
         try { result = await _invoker.InvokeAsync(new InvocationRequest(id, source, a, null), CancellationToken.None).ConfigureAwait(false); }
         catch (Exception ex) { _diag.Record(DiagnosticLevel.Warning, "projection", "projection.invoke-failed", $"{id}: {ex.GetType().Name}"); result = new InvocationResult(id, InvocationOutcome.Failed, ex.Message, null, null); }
@@ -404,7 +421,7 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
             _ => (LiveState.Offline, (string?)null),
         };
         // Staged tiles take their state from the transaction itself, so run results never overlay every staged tile.
-        if (id != BuiltinIds.MasterShellRun) lock (_gate) _overlay[id] = (state, badge);
+        if (id is not (BuiltinIds.MasterShellRun or "catcher.item" or "workspace.item" or "forge.transform")) lock (_gate) _overlay[id] = (state, badge);
         _bus.Publish("invocation", new { actionId = id, outcome = result.Outcome, result.Message, result.TransactionId });
 
         if (result.TransactionId is not null && result.Outcome is InvocationOutcome.Staged or InvocationOutcome.NeedsReview && id == BuiltinIds.MasterShellCapture)
@@ -509,14 +526,19 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
 
     private bool IsSelectOnly(SlotAssignment slot)
     {
-        if (slot.ActionId == BuiltinIds.MasterShellRun) return true;
+        if (slot.ActionId is BuiltinIds.MasterShellRun or "catcher.item" or "workspace.item") return true;
         var a = _profile().FindAction(slot.ActionId!);
         return a is not null && a.Confirmation is Confirmations.Approve or Confirmations.TypedConfirmation;
     }
 
-    public ProjectionPreview Preview()
+    public ProjectionPreview RenderPreview()
     {
         lock (_gate) return PreviewLocked(out _);
+    }
+
+    public ProjectionState Preview()
+    {
+        lock (_gate) return new ProjectionState(_current, _armed is { } a && a.Expires > _time.GetUtcNow() ? a.Tile : null);
     }
 
     private ProjectionPreview PreviewLocked(out HardwareProfile hw)
@@ -528,7 +550,7 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
         {
             var raw = _current.Slots.FirstOrDefault(s => s.TileIndex == i) ?? new SlotAssignment(i, SlotRole.Empty, null, null, null, LiveState.Idle, null);
             var slot = Effective(raw);
-            if (_armed is { } arm && arm.Tile == i && arm.Expires > _time.GetUtcNow()) slot = slot with { Label = "Run?", State = LiveState.Waiting, Badge = "ARM" };
+            if (_armed is { } arm && arm.Tile == i && arm.Expires > _time.GetUtcNow()) slot = slot with { Label = "Run?", State = LiveState.Armed, Badge = "ARM" };
             tiles.Add(new PreviewTile(i, slot, TileRenderer.Render(slot, w, h, _selected == i)));
         }
         return new ProjectionPreview(_current.ViewId, _current.Title, _stack.ToList(), _selected, _scope, tiles, w, h);

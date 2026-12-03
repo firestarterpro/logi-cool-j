@@ -10,6 +10,8 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        var importAt = Array.IndexOf(args, "--import-profile");
+        if (importAt >= 0) return ImportProfile(args.Skip(importAt + 1).ToArray());
         var opts = HostOptions.Parse(args);
         var root = new DataRoot();
         root.EnsureCreated();
@@ -43,6 +45,16 @@ public static class Program
         }
     }
 
+    /// <summary>--import-profile [census-actions.json|-] [census-recipes.json|-] [keys.yaml|-]: writes library candidates and bindings.proposed.json into the data root profile.</summary>
+    private static int ImportProfile(string[] a)
+    {
+        string? P(int i) => i < a.Length && a[i] != "-" && !a[i].StartsWith("--") ? a[i] : null;
+        var root = new DataRoot();
+        var report = LogiCoolJ.Runtime.Profile.ProfileImporter.Import(root, P(0), P(1), P(2));
+        Console.Out.WriteLine($"Imported into {root.Profile}: {report.CensusActions} census actions, {report.CensusRecipes} recipes, {report.V2Buttons} v2 buttons; {report.Unresolved.Count} unresolved; {report.ProposedBindingActionIds.Count} proposed bindings (bindings.proposed.json). No bindings or tiles were created.");
+        return 0;
+    }
+
     private static int RunWindowed(HostRuntime host, HostOptions opts, EventWaitHandle showEvent)
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -51,6 +63,7 @@ public static class Program
             open: () => window.ShowAndActivate(),
             handBack: () => _ = host.Runtime.ReleaseHardwareAsync(),
             reconnect: () => _ = host.Runtime.Recovery.RunAsync("reconnect-hardware", default),
+            takeOver: async () => { var (ok, msg) = await host.Factory.TakeOverAsync(); System.Windows.MessageBox.Show(msg, "Logi Cool J", System.Windows.MessageBoxButton.OK, ok ? System.Windows.MessageBoxImage.Information : System.Windows.MessageBoxImage.Warning); },
             quit: () => { window.Quitting = true; app.Dispatcher.Invoke(() => { window.Close(); app.Shutdown(); }); });
 
         host.Runtime.Projection.DashboardRequested += (_, _) => app.Dispatcher.BeginInvoke(window.ShowWithoutActivation);

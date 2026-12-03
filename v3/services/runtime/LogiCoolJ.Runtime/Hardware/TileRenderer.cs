@@ -20,6 +20,7 @@ public static class TileRenderer
         LiveState.Failed => new Rgb(132, 36, 36),
         LiveState.NeedsReview => new Rgb(122, 60, 132),
         LiveState.NeedsInput => new Rgb(132, 92, 20),
+        LiveState.Armed => new Rgb(150, 70, 10),
         _ => new Rgb(32, 36, 44),
     };
 
@@ -35,6 +36,7 @@ public static class TileRenderer
         LiveState.Failed => new Rgb(255, 96, 96),
         LiveState.NeedsReview => new Rgb(220, 130, 240),
         LiveState.NeedsInput => new Rgb(255, 170, 50),
+        LiveState.Armed => new Rgb(255, 120, 30),
         _ => new Rgb(90, 98, 112),
     };
 

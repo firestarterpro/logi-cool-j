@@ -158,11 +158,11 @@ public class GestureRoutingTests
         var (rig, p, inv) = await SetupAsync(); await using var _r = rig;
         var asked = 0; p.DashboardRequested += (_, _) => asked++;
         await p.AlertAsync("example.provider-ping", LiveState.Completed, default);
-        Assert.Contains(p.Preview().Tiles, t => t.Slot.ActionId == "example.provider-ping" && t.Slot.State == LiveState.Completed && t.Slot.Badge == "OK");
+        Assert.Contains(p.RenderPreview().Tiles, t => t.Slot.ActionId == "example.provider-ping" && t.Slot.State == LiveState.Completed && t.Slot.Badge == "OK");
         Tap(rig, MinimalSimulator.DialpadId, new(ControlKind.Button, 2)); await p.WhenIdleAsync();
         Assert.Equal(1, asked);
         Tap(rig, MinimalSimulator.DialpadId, new(ControlKind.Button, 3)); await p.WhenIdleAsync();
-        Assert.All(p.Preview().Tiles, t => Assert.True(t.Slot.State == LiveState.Idle));
+        Assert.All(p.RenderPreview().Tiles, t => Assert.True(t.Slot.State == LiveState.Idle));
         Assert.Empty(inv.Calls);
     }
 
@@ -217,20 +217,20 @@ public class GestureRoutingTests
         var (tx, _) = await rig.StageApproveAsync("Write-Output from-pad");
         await rig.Rt.Projection.ShowViewAsync("mastershell", true, default);
         Tap(rig, MinimalSimulator.KeypadId, Key(0)); await rig.Rt.Projection.WhenIdleAsync();
-        Assert.Equal(LiveState.Current, rig.Rt.Projection.Preview().Tiles[0].Slot.State);
+        Assert.Equal(LiveState.Current, rig.Rt.Projection.RenderPreview().Tiles[0].Slot.State);
         rig.Clock.Advance(TimeSpan.FromMinutes(11)); // approval goes stale
         Tap(rig, MinimalSimulator.DialpadId, new(ControlKind.Button, 0)); await rig.Rt.Projection.WhenIdleAsync();
         Assert.Equal(0, rig.Runner.Count);
 
         var (tx2, _) = await rig.StageApproveAsync("Write-Output from-pad-2");
         await rig.Rt.Projection.ShowViewAsync("mastershell", false, default);
-        var idx = rig.Rt.Projection.Preview().Tiles.First(t => t.Slot.State == LiveState.Current).Index;
+        var idx = rig.Rt.Projection.RenderPreview().Tiles.First(t => t.Slot.State == LiveState.Current).Index;
         Tap(rig, MinimalSimulator.KeypadId, Key(idx)); await rig.Rt.Projection.WhenIdleAsync();
         Tap(rig, MinimalSimulator.DialpadId, new(ControlKind.Button, 0)); await rig.Rt.Projection.WhenIdleAsync();
         Assert.Equal(0, rig.Runner.Count); // first Choose only arms
         Assert.True(rig.Rt.Projection.IsArmed);
-        var armed = rig.Rt.Projection.Preview().Tiles[idx].Slot;
-        Assert.Equal("Run?", armed.Label);
+        var armed = rig.Rt.Projection.RenderPreview().Tiles[idx].Slot;
+        Assert.Equal("Run?", armed.Label); Assert.Equal(LiveState.Armed, armed.State);
         Tap(rig, MinimalSimulator.DialpadId, new(ControlKind.Button, 0)); await rig.Rt.Projection.WhenIdleAsync();
         Assert.Equal(1, rig.Runner.Count);
         Assert.Equal(StagingState.Succeeded, (await rig.Rt.Staging.GetAsync(tx2.TransactionId, default))!.State);
