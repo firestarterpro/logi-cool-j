@@ -14,7 +14,7 @@ This preserves useful capabilities now while allowing implementations to move in
 
 ## Selected initial projects
 
-Observatory, Storage Index, Templar Nexus/Gateway, Oracle, Patch Probe, Nydus Canal, Arbiter/Spawning Pool, stacks-attacks, Model Shortlist, and High Templar: Psionic Speech.
+The usage observer, the repository index, the project launcher, the skills library, the approval-gated executor, the server-operations project, the credential authority, the governance registry, the model guide, and the dictation provider.
 
 ## Guardrails
 

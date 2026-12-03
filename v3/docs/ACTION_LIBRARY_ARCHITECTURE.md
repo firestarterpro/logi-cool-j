@@ -16,11 +16,11 @@ The library may initially record more capabilities than the hardware exposes. En
 
 ### Action
 
-One reusable capability, such as opening Observatory, refreshing repository intelligence, locking Arbiter, or starting dictation.
+One reusable capability, such as opening the usage dashboard, refreshing repository intelligence, locking the credential vault, or starting dictation.
 
 ### Recipe
 
-A deterministic composition of actions, such as selecting a project, consulting Oracle, retrieving repository context, and copying a grounded prompt.
+A deterministic composition of actions, such as selecting a project, consulting the skills library, retrieving repository context, and copying a grounded prompt.
 
 ### Provider
 
@@ -50,7 +50,7 @@ Examples: open application, project, folder, website, repository, section, termi
 
 Produces a curated reusable prompt for an LLM conversation. Prompt entries belong to a shared Prompt Library and may reference project authorities without duplicating their documentation.
 
-Examples: Consult Oracle, Update stacks-attacks, New Install, App Updated, Investigate Bug, Reconcile Project, Refresh Storage Index, Create Handoff, Verify Completed Work.
+Examples: Consult Skills, Update the governance registry, New Install, App Updated, Investigate Bug, Reconcile Project, Refresh the repository index, Create Handoff, Verify Completed Work.
 
 ### Direct Action
 
@@ -126,14 +126,14 @@ Every library entry must support these fields, even when some are initially null
 
 ## Ownership rules
 
-- stacks-attacks owns project inventory, durable cross-project rules, and governance.
-- Storage Index owns repository intelligence and retrieval state.
-- Oracle owns reusable skills and capability guidance, not the underlying engines or credentials.
-- Arbiter/Spawning Pool owns credentials and secret authority.
-- Nydus Canal owns Templar Server configuration and operations records.
-- Observatory owns usage and capacity observations.
-- Patch Probe owns deterministic approval-gated execution transactions.
-- Templar Nexus remains a focused portfolio launcher, not a second authority.
+- The governance registry owns project inventory, durable cross-project rules, and governance.
+- The repository index owns repository intelligence and retrieval state.
+- The skills library owns reusable skills and capability guidance, not the underlying engines or credentials.
+- The credential authority owns credentials and secret authority.
+- The server-operations project owns server configuration and operations records.
+- The usage observer owns usage and capacity observations.
+- The approval-gated executor owns deterministic approval-gated execution transactions.
+- The project launcher remains a focused portfolio launcher, not a second authority.
 - Each project owns the implementation of its domain-specific actions.
 - Logi Cool J owns discovery, assignment, presentation, composition, hardware adaptation, invocation routing, and local action-library state.
 
@@ -151,18 +151,20 @@ Logi Cool J may temporarily wrap a script or shortcut while an owning project la
 
 ## Selected initial providers
 
-The first provider census is limited to current selected projects:
+The first provider census is limited to current selected projects. They are named here by role; the owner's concrete project names for each role live in the private profile.
 
-- Observatory
-- Storage Index
-- Templar Nexus / Gateway
-- Oracle
-- Patch Probe
-- Nydus Canal
-- Arbiter / Spawning Pool
-- stacks-attacks
-- Model Shortlist
-- High Templar: Psionic Speech
+Roles:
+
+- The usage observer
+- The repository index
+- The project launcher
+- The skills library
+- The approval-gated executor
+- The server-operations project
+- The credential authority
+- The governance registry
+- The model guide
+- The dictation provider
 
 The provider list is intentionally extensible. Adding a provider must not require redesigning hardware layouts.
 
@@ -171,7 +173,7 @@ The provider list is intentionally extensible. Adding a provider must not requir
 - New Install
 - App Updated
 - Fix This
-- Consult Oracle
+- Consult Skills
 - Update Stack
 - Refresh Index
 - Reconcile Project
