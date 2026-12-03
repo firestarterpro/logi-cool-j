@@ -20,7 +20,7 @@ paths:
   ai_scripts: "${templar}\\Cybernetics Core\\stacks-attacks\\tools\\ai-scripts"
   gateway: "${templar}\\Templar Nexus\\dist\\TheGateway\\TheGateway.exe"
   ai_control_center: "${templar}\\Observatory\\observatory\\app\\dist\\Observatory.exe"
-  ref_drafts: "${templar}\\Arbiter Tribunal\\Basketball Officiating\\On the Whistle\\Ref Text Confirm\\pc-only-ref-drafts"
+  ref_drafts: "${templar}\\Arbiter Tribunal\\Basketball Officiating\\On the Whistle\\ref-drafts\\pc-only-ref-drafts"
   beer_league: "${templar}\\Arbiter Tribunal\\beer-league"
   html_render: "${templar}\\Forge\\html-render"
   logi_cool_j: "${templar}\\Forge\\Logi.Cool.J"

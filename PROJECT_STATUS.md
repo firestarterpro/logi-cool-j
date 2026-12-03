@@ -1,6 +1,10 @@
 # Logi Cool J project status
 
-Last updated: 2026-11-29
+Last updated: 2026-12-03
+
+## Reconciliation pending (12-03)
+
+Newer private Phase 4 direct-hardware evidence exists outside the reviewed master state. It must be reconciled before this status is considered current. No Phase 4 plan is recorded here yet; the full product context is still to come.
 
 ## Current status
 
