@@ -9,6 +9,18 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "contracts", "contracts", "{
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LogiCoolJ.Contracts", "packages\contracts\LogiCoolJ.Contracts\LogiCoolJ.Contracts.csproj", "{B263716A-72CB-44C5-B422-EF31F719F938}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "services", "services", "{A67BF7B3-D684-4E9A-91CF-001A6313CFE6}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "hardware", "hardware", "{135681C3-E0BA-4EA4-BF0D-6E9E9CF9AC0E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LogiCoolJ.Hardware", "services\hardware\LogiCoolJ.Hardware\LogiCoolJ.Hardware.csproj", "{11C3BA68-7A68-4D16-B925-989E3781B980}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LogiCoolJ.Hardware.Simulator", "services\hardware\LogiCoolJ.Hardware.Simulator\LogiCoolJ.Hardware.Simulator.csproj", "{3879030E-483C-4A9A-B5F7-A7575FE89E8D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LogiCoolJ.Hardware.Tests", "services\hardware\LogiCoolJ.Hardware.Tests\LogiCoolJ.Hardware.Tests.csproj", "{6C3CD7D6-BA49-4A3D-805C-11111D72D35E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LogiCoolJ.Hardware.HardwareTests", "services\hardware\LogiCoolJ.Hardware.HardwareTests\LogiCoolJ.Hardware.HardwareTests.csproj", "{0A80AC22-75E1-4E0C-890D-BAC3089EF2B8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -22,9 +34,30 @@ Global
 		{B263716A-72CB-44C5-B422-EF31F719F938}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B263716A-72CB-44C5-B422-EF31F719F938}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B263716A-72CB-44C5-B422-EF31F719F938}.Release|Any CPU.Build.0 = Release|Any CPU
+		{11C3BA68-7A68-4D16-B925-989E3781B980}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{11C3BA68-7A68-4D16-B925-989E3781B980}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{11C3BA68-7A68-4D16-B925-989E3781B980}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{11C3BA68-7A68-4D16-B925-989E3781B980}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3879030E-483C-4A9A-B5F7-A7575FE89E8D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3879030E-483C-4A9A-B5F7-A7575FE89E8D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3879030E-483C-4A9A-B5F7-A7575FE89E8D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3879030E-483C-4A9A-B5F7-A7575FE89E8D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6C3CD7D6-BA49-4A3D-805C-11111D72D35E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6C3CD7D6-BA49-4A3D-805C-11111D72D35E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6C3CD7D6-BA49-4A3D-805C-11111D72D35E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6C3CD7D6-BA49-4A3D-805C-11111D72D35E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0A80AC22-75E1-4E0C-890D-BAC3089EF2B8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0A80AC22-75E1-4E0C-890D-BAC3089EF2B8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0A80AC22-75E1-4E0C-890D-BAC3089EF2B8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0A80AC22-75E1-4E0C-890D-BAC3089EF2B8}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{D71EF37B-273C-45A4-98EA-1813F5523FEE} = {3ADF6053-9C9E-43A5-8181-C4F871FD375C}
 		{B263716A-72CB-44C5-B422-EF31F719F938} = {D71EF37B-273C-45A4-98EA-1813F5523FEE}
+		{135681C3-E0BA-4EA4-BF0D-6E9E9CF9AC0E} = {A67BF7B3-D684-4E9A-91CF-001A6313CFE6}
+		{11C3BA68-7A68-4D16-B925-989E3781B980} = {135681C3-E0BA-4EA4-BF0D-6E9E9CF9AC0E}
+		{3879030E-483C-4A9A-B5F7-A7575FE89E8D} = {135681C3-E0BA-4EA4-BF0D-6E9E9CF9AC0E}
+		{6C3CD7D6-BA49-4A3D-805C-11111D72D35E} = {135681C3-E0BA-4EA4-BF0D-6E9E9CF9AC0E}
+		{0A80AC22-75E1-4E0C-890D-BAC3089EF2B8} = {135681C3-E0BA-4EA4-BF0D-6E9E9CF9AC0E}
 	EndGlobalSection
 EndGlobal

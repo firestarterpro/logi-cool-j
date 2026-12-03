@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Direct Keypad/Dialpad adapters, shared gesture recognizer and render queue.
+       System.Drawing (GDI+, part of the Windows Forms framework reference) encodes JPEG: no NuGet package needed. -->
+  <PropertyGroup>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\packages\contracts\LogiCoolJ.Contracts\LogiCoolJ.Contracts.csproj" />
+    <InternalsVisibleTo Include="LogiCoolJ.Hardware.Tests" />
+    <InternalsVisibleTo Include="LogiCoolJ.Hardware.HardwareTests" />
+  </ItemGroup>
+</Project>
