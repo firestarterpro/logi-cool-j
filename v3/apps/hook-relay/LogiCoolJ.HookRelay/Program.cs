@@ -9,7 +9,7 @@ namespace LogiCoolJ.HookRelay;
 /// <summary>
 /// Claude Code hook relay (lock D14). Reads one hook JSON object from stdin and writes one small event file into
 /// %LOCALAPPDATA%\LogiCoolJ\inbox\completion\ (or LOGICOOLJ_HOME). Never blocks the tool: bounded stdin read, no network,
-/// every failure swallowed, exit code always 0. Transcript content and prompts are never copied.
+/// every failure swallowed, exit code always 0. No message, prompt, transcript or command text is copied; only correlation metadata.
 /// </summary>
 public static class Program
 {
@@ -33,7 +33,6 @@ public static class Program
         var ev = Str("hook_event_name") ?? Str("event");
         if (ev is null) return;
         var transcript = Str("transcript_path");
-        var message = Str("message") ?? Str("last_assistant_message");
 
         var record = new Dictionary<string, object?>
         {
@@ -45,8 +44,7 @@ public static class Program
             ["cwd"] = Str("cwd"),
             ["notificationType"] = Str("notification_type"),
             ["agentId"] = Str("agent_id"),
-            // Short and untrusted; the runtime privacy-routes it before display or storage.
-            ["message"] = message is null ? null : (message.Length > 240 ? message[..240] : message),
+            // No message, prompt, transcript or command text is ever copied: metadata only.
             ["turnKey"] = TurnKey(transcript, Str("session_id"), Str("prompt_id")),
             ["ancestorPids"] = Ancestors(),
             ["receivedAt"] = DateTimeOffset.UtcNow.ToString("O"),
