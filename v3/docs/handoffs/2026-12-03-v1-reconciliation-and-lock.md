@@ -17,11 +17,12 @@
 - Approval is a fingerprint over command, shell, directory, project, return target and revision, so any change voids it by construction.
 - Completion events arrive as inbox files written by a tiny hook relay, so events survive a stopped host and no listener is exposed to tools.
 
-## Conflicting evidence
+## Evidence corrections (same day)
 
-- The owner brief lists cold-replug as proven; the Phase 4 commit `37862dc` adds the cold-replug probe but no recorded result. Treated as owner-observed; a recorded rerun is on the physical checklist.
-- "82 fps underglow" appears only in the commit message. v1 does not depend on that figure.
-- Phase 4 ran with Logitech software closed. Direct mode and Options+ are not proven to coexist, so v1 offers an explicit take-over / hand-back flow instead of assuming coexistence.
+- Cold replug is proven by a recorded owner run: after a cold replug the LCD and LCD keys work, page keys stay silent until the HID++ reprogramming divert is applied, and handles release cleanly. The hardware service therefore applies the divert on every claim.
+- The high single-tile frame rate is measured (small JPEGs); missed acknowledgements cost about 300 ms, which the render queue treats as submitted-but-unacknowledged.
+- Recovery of the Logitech software after direct use is owner-verified. Running both at the same time is not, so v1 offers explicit take-over / hand-back controls.
+- The run journals were in a temporary folder; they are now preserved in the private repository.
 
 ## Parked
 
