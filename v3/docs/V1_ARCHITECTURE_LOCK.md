@@ -1,0 +1,87 @@
+# V1 Architecture Lock
+
+Status: LOCKED for v1 (director decision, 2026-12-03)
+Inputs: `ACTION_LIBRARY_ARCHITECTURE.md` (locked 2026-12-01), `V1_ARCHITECTURE.md`, `PRIVACY_BOUNDARY.md`, the experience direction (2026-12-03), private Phase 2 census and private Phase 4 direct-hardware evidence, and the owner's round-1 decisions (2026-12-03).
+
+This document closes the "explicit non-decisions" left open by the Action Library lock for v1 only. Later versions may revisit them through a new decision record.
+
+## Decisions
+
+| # | Decision | Choice | Why |
+|---|---|---|---|
+| D1 | Runtime stack | .NET 8 (C#) for hardware, runtime, Windows integration, process and window handling | Owner decision 1a. Reuses v2 Core logic, one Windows toolchain, direct Win32/HID access via P/Invoke. |
+| D2 | Process model | One desktop process `LogiCoolJ.Host` hosting the Hardware Service, the Runtime and a loopback Dashboard API | One thing to start, stop and recover in v1. The API boundary keeps the UI decoupled so a separate service process remains possible later. |
+| D3 | Dashboard host | WPF window whose entire client area is one `Microsoft.Web.WebView2.Wpf.WebView2` control. No WPF elements overlap the WebView2 area. Tray icon via WinForms `NotifyIcon`. | WebView2 is an HWND-hosted control: WPF content cannot be layered over it (airspace). Keeping all chrome in the web surface avoids the issue entirely. |
+| D4 | UI / runtime boundary | Loopback HTTP + one WebSocket on `127.0.0.1`, random port, per-launch bearer token injected into the WebView2 page, Origin check | The Dashboard is testable in a normal browser and Playwright with a synthetic runtime; no `postMessage` coupling between hardware code and presentation. |
+| D5 | Dashboard tech | TypeScript + Preact, built by Vite into static files served by WebView2 virtual host mapping (`https://dashboard.logicoolj.local/`) | Small, fast, no server-side rendering. Built output is a host input, not a runtime dependency on Node. |
+| D6 | Persistence | Human-editable JSON for the profile; append-only JSONL for history, events and diagnostics; one JSON file per staging transaction. No database in v1. | Inspectable, diffable, easy to back up and to recover by hand. SQLite can come later behind the same stores. |
+| D7 | Runtime data root | `%LOCALAPPDATA%\LogiCoolJ\` with `profile`, `runtime`, `history`, `logs`, `cache`, `diagnostics`, `inbox`, `state`, `staging` | Owner brief §12. Nothing runtime-generated lives in a Git checkout. |
+| D8 | Private profile source | A separate private repository holds the owner profile; the host reads the profile from `%LOCALAPPDATA%\LogiCoolJ\profile` (a copy or junction chosen by the owner) | Owner decision 2a. The public repo never needs owner data to build or test. |
+| D9 | Library model | Census `action` / `recipe` records are catalogue metadata. Execution is a separate `ActionBinding` (handler kind + typed parameters). | Keeps action identity stable while implementations move between providers (Action Library acceptance criterion 3). |
+| D10 | Hardware boundary | `IHardwareService` raises raw input and recognized gestures and accepts generation-numbered render batches. A simulator implements the same interface. | Phase 4 adapter guidance: stable input events with monotonic time and signed delta, per-connection gesture state, coalesced newest-generation paint. |
+| D11 | Execution | Commands run in a runtime-owned child process (`powershell.exe` 5.1 by default, `pwsh` only when explicitly required) with `-NoProfile -NonInteractive`, a working directory, a timeout, a cancel path and a bounded output capture. "Open in terminal" prepares a terminal in the directory and puts the command on the clipboard; it never types or dispatches it. | Bounded capture and Copy Result need owned output; terminals cannot be safely driven. |
+| D12 | Approval | An approval is bound to a SHA-256 fingerprint of command text, shell, working directory, project, return target and staging revision, and expires (default 10 minutes). Any change produces a new fingerprint and voids it. | Owner brief §7: edit, target, shell, project change or stale staging invalidates approval. |
+| D13 | Immediate execution | Only `Routine` bindings from the profile allowlist: fixed script path, typed parameters, `risk: read`, verified target. Classification never upgrades a copied command. | Owner brief §7 MasterShell rules. |
+| D14 | Completion source | Claude Code hooks (documented) write one JSON event file into `%LOCALAPPDATA%\LogiCoolJ\inbox\completion\` through a tiny relay (`LogiCoolJ.HookRelay.exe`); the runtime watches and ingests the inbox. | Events survive a stopped host, no network listener is exposed to tools, other tools add their own relays later. |
+| D15 | Privacy routing | Every text payload leaving the runtime carries a `PrivacyRoute` (`local`, `local-redacted`, `outbound-reviewed`, `blocked`). Text classified sensitive or uncertain defaults to local or redacted. Outbound requires an explicit owner action showing payload and destination. v1 ships with no outbound AI route enabled. | Confidential Text Route rule. |
+| D16 | Secrets | Never stored by Logi Cool J. A provider that needs one asks the credential-authority adapter (`ISecretBroker`) at call time; values are never logged, rendered, persisted in staging or put in prompts. | Owner brief §12. |
+| D17 | Logitech fallback | v2 plugin and Options+ stay installed. The host releases device handles on exit and on a "Hand back to Logitech" action, so Options+ can reclaim devices. | Phase 4 proved clean release and Options+ recovery. |
+
+## Component map
+
+```
+v3/
+  LogiCoolJ.V3.sln
+  packages/contracts/LogiCoolJ.Contracts     records + interfaces only (this lock)
+  services/hardware/LogiCoolJ.Hardware       direct HID adapters, gestures, render queue
+  services/hardware/LogiCoolJ.Hardware.Simulator
+  services/runtime/LogiCoolJ.Runtime         library, context, staging, execution, events, transforms, providers
+  apps/host/LogiCoolJ.Host                   WPF + WebView2 shell, tray, loopback API, composition root
+  apps/hook-relay/LogiCoolJ.HookRelay        stdin JSON -> inbox file
+  apps/dashboard                             Vite + Preact + TS web UI
+  packages/ui                                shared web UI primitives
+  cartridges/examples                        synthetic cartridges
+  local.example                              synthetic profile
+  tests/                                     *.Tests (default) and *.HardwareTests (opt-in)
+```
+
+## Shared foundations and owners
+
+| Foundation | Lives in | Contract |
+|---|---|---|
+| Hardware Service, Simulator | hardware | `Hardware/HardwareContracts.cs` |
+| Hardware Projection | runtime | `Hardware/ProjectionContracts.cs` |
+| Action and Recipe Engine | runtime | `Library/*.cs`, `Runtime/InvocationContracts.cs` |
+| Context Snapshot, Clipboard Snapshot, Project Resolver, Window and Source Resolver, Return Target | runtime | `Runtime/ContextContracts.cs` |
+| Privacy Router | runtime | `Runtime/PrivacyContracts.cs` |
+| Staging Transaction, Approval and Execution Boundary, Result Capture | runtime | `Runtime/StagingContracts.cs` |
+| Workspace Manager | runtime | `Runtime/WorkspaceContracts.cs` |
+| Completion/Event Engine | runtime | `Runtime/EventContracts.cs` |
+| Transformation Engine | runtime | `Runtime/TransformContracts.cs` |
+| Provider Adapters, Provider Health | runtime | `Runtime/ProviderContracts.cs` |
+| Diagnostics and Recovery | runtime + host | `Runtime/DiagnosticsContracts.cs` |
+| Dashboard API | host | `Api/DashboardApi.cs` |
+
+Contract changes go through the director. Implementations may add internal types freely.
+
+## Hardware interaction conventions (v1 defaults, owner may remap)
+
+- Keypad: 3x3 LCD grid. Pinned controls keep fixed positions. A designated suggestion slot may change with context; pinned slots never reshuffle.
+- Page keys: previous/next view. Page-key chord: Home.
+- Hold on a tile: show its detail on the Dashboard (no execution). Hold-and-repeat only for reversible navigation.
+- Dialpad: large dial moves selection, roller changes scope/detail, buttons = Choose, Back, Dashboard, Hand-off/Alert ack (owner may remap).
+- Rotation never commits a consequential action. Run requires an explicit Choose on a staged item whose approval fingerprint is current.
+- Keycap-edge color is a secondary cue only: current, stale, offline, waiting, completed, needs review.
+
+## Experience flows (all on the shared foundations)
+
+- **MasterShell**: `ContextSnapshot` -> `StagingTransaction` (inert) -> Dashboard review + hardware state -> `ApprovalGrant` bound to fingerprint -> `ExecutionRequest` -> `ResultCapture` -> Copy Result / Return to Source.
+- **Ready Workspace**: `WorkspaceIntent` -> resolve once -> parallel `WorkspaceItem` preparation with reuse checks -> `WorkspaceReport` with partial success.
+- **Completion Catcher**: inbox `CompletionEvent` -> dedupe key -> correlate (project, session, window) -> hardware alert without focus change -> deliberate Return.
+- **Text Forge**: `ClipboardSnapshot` or selection -> `TransformRequest` with `PrivacyRoute` -> deterministic template -> `TransformResult` keeping the original.
+
+## Testing boundary
+
+- `*.Tests` projects run by default with the simulator and synthetic fixtures only.
+- `*.HardwareTests` projects need `LOGICOOLJ_HARDWARE_TESTS=1` and real devices; every test states its rollback (release handles, reopen Options+).
+- No GitHub Actions. Tests run locally at stopping points.

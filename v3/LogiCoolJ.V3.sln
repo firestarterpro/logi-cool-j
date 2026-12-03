@@ -1,0 +1,30 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "packages", "packages", "{3ADF6053-9C9E-43A5-8181-C4F871FD375C}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "contracts", "contracts", "{D71EF37B-273C-45A4-98EA-1813F5523FEE}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LogiCoolJ.Contracts", "packages\contracts\LogiCoolJ.Contracts\LogiCoolJ.Contracts.csproj", "{B263716A-72CB-44C5-B422-EF31F719F938}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B263716A-72CB-44C5-B422-EF31F719F938}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B263716A-72CB-44C5-B422-EF31F719F938}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B263716A-72CB-44C5-B422-EF31F719F938}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B263716A-72CB-44C5-B422-EF31F719F938}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{D71EF37B-273C-45A4-98EA-1813F5523FEE} = {3ADF6053-9C9E-43A5-8181-C4F871FD375C}
+		{B263716A-72CB-44C5-B422-EF31F719F938} = {D71EF37B-273C-45A4-98EA-1813F5523FEE}
+	EndGlobalSection
+EndGlobal

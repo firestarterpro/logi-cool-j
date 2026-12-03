@@ -11,3 +11,9 @@ v2/obj/
 v2/**/bin/
 v2/**/obj/
 v2/dist/
+
+# v3 build output
+v3/**/bin/
+v3/**/obj/
+v3/apps/dashboard/dist/
+v3/**/TestResults/
