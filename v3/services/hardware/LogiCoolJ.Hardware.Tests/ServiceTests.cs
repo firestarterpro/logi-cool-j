@@ -6,14 +6,14 @@ namespace LogiCoolJ.Hardware.Tests;
 
 public class DirectHardwareServiceTests
 {
-    private static (DirectHardwareService Service, FakeKeypad Keypad, FakeDialpad Dialpad, FakeHidProvider Provider) Make(IReadOnlyList<string>? logitech = null)
+    private static (DirectHardwareService Service, FakeKeypad Keypad, FakeDialpad Dialpad, FakeHidProvider Provider) Make(IReadOnlyList<string>? logitech = null, bool allowTakeOver = true)
     {
         var provider = new FakeHidProvider();
         var keypad = new FakeKeypad(); var dialpad = new FakeDialpad();
         provider.Add(keypad, FakeKeypad.Infos());
         provider.Add(dialpad, FakeDialpad.Infos());
         var service = new DirectHardwareService(provider, SystemClock.Instance, jpeg: new StubJpeg(),
-            discoveryInterval: TimeSpan.FromMilliseconds(25), processProbe: () => logitech ?? Array.Empty<string>());
+            discoveryInterval: TimeSpan.FromMilliseconds(25), processProbe: () => logitech ?? Array.Empty<string>(), allowClaimWhileLogitech: allowTakeOver);
         return (service, keypad, dialpad, provider);
     }
 
@@ -32,7 +32,7 @@ public class DirectHardwareServiceTests
         Assert.Equal(0x03, keypad.Cids[0x01A1].Flags);
 
         await svc.StopAsync(default);
-        Assert.Equal(0x00, keypad.Cids[0x01A1].Flags);
+        Assert.Equal(0x02, keypad.Cids[0x01A1].Flags);
         Assert.Equal(0, dialpad.EncoderReporting[1]);
         Assert.All(provider.Opened, c => Assert.True(c.Disposed));
         Assert.All(svc.Devices, d => Assert.Equal(ConnectionState.Released, d.State));

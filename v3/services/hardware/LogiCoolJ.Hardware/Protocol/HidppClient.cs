@@ -23,7 +23,7 @@ public sealed class HidppClient
     private readonly int _outputLength;
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly object _gate = new();
-    private (byte Feature, byte FnSw, TaskCompletionSource<byte[]> Tcs)? _inflight;
+    private (byte Feature, byte FnSw, byte[] Echo, TaskCompletionSource<byte[]> Tcs)? _inflight;
 
     public HidppClient(Func<byte[], CancellationToken, Task> write, int outputReportLength = 20)
     {
@@ -42,19 +42,26 @@ public sealed class HidppClient
     }
 
     /// <summary>Sends a request and returns the reply parameters (bytes from offset 4).</summary>
-    public async Task<byte[]> RequestAsync(byte featureIndex, int function, byte[]? parameters, TimeSpan timeout, CancellationToken ct)
+    /// <param name="echoBytes">Number of leading request parameter bytes the reply must echo (e.g. 2 for a CID). A late reply to an earlier
+    /// request with different parameters is then ignored instead of completing this one.</param>
+    public async Task<byte[]> RequestAsync(byte featureIndex, int function, byte[]? parameters, TimeSpan timeout, CancellationToken ct, int echoBytes = 0)
     {
         await _one.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var req = BuildRequest(featureIndex, function, parameters ?? Array.Empty<byte>(), _outputLength);
             var tcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-            lock (_gate) _inflight = (featureIndex, req[3], tcs);
+            var echo = echoBytes > 0 && parameters != null ? parameters.AsSpan(0, Math.Min(echoBytes, parameters.Length)).ToArray() : Array.Empty<byte>();
+            lock (_gate) _inflight = (featureIndex, req[3], echo, tcs);
             try
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(timeout);
-                await _write(req, cts.Token).ConfigureAwait(false);
+                try { await _write(req, cts.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new TimeoutException($"HID++ write timeout for feature index 0x{featureIndex:X2} function {function}.");
+                }
                 using var reg = cts.Token.Register(() => tcs.TrySetCanceled(cts.Token));
                 try { return await tcs.Task.ConfigureAwait(false); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -71,11 +78,13 @@ public sealed class HidppClient
     public bool TryHandleReport(ReadOnlySpan<byte> report)
     {
         if (report.Length < 6 || report[0] != ReportId || report[1] != DeviceIndex) return false;
-        (byte Feature, byte FnSw, TaskCompletionSource<byte[]> Tcs)? pending;
+        (byte Feature, byte FnSw, byte[] Echo, TaskCompletionSource<byte[]> Tcs)? pending;
         lock (_gate) pending = _inflight;
         if (pending is not { } p) return false;
         if (report[2] == p.Feature && report[3] == p.FnSw)
         {
+            if (p.Echo.Length > 0 && (report.Length < 4 + p.Echo.Length || !report.Slice(4, p.Echo.Length).SequenceEqual(p.Echo)))
+                return true; // stale reply for an earlier request: consume, do not complete this one
             p.Tcs.TrySetResult(report[4..].ToArray());
             return true;
         }

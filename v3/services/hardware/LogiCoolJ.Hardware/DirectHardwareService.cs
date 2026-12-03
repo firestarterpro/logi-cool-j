@@ -30,6 +30,7 @@ public sealed class DirectHardwareService : IHardwareService
         public DeviceStatus Status = default!;
         public DateTimeOffset NextAttempt;
         public DateTimeOffset LastBattery;
+        public readonly SemaphoreSlim Gate = new(1, 1); // serializes claim and release per slot
     }
 
     private sealed class SlotSink : IRenderSink
@@ -44,6 +45,13 @@ public sealed class DirectHardwareService : IHardwareService
     private readonly TimeSpan _discoveryInterval;
     private readonly Func<IReadOnlyList<string>> _processProbe;
     private readonly Action<string>? _diagnostics;
+    private volatile bool _allowClaimWhileLogitech;
+
+    /// <summary>
+    /// False (default): discovery never claims a device while Logitech software runs (replug / Bluetooth return included).
+    /// The host sets it true only for an explicit --direct or Take over; it may be changed while running.
+    /// </summary>
+    public bool AllowClaimWhileLogitech { get => _allowClaimWhileLogitech; set => _allowClaimWhileLogitech = value; }
     private readonly List<Slot> _slots = new();
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private CancellationTokenSource? _cts;
@@ -52,8 +60,9 @@ public sealed class DirectHardwareService : IHardwareService
     public DirectHardwareService(
         IHidProvider? provider = null, IMonotonicClock? clock = null, GestureOptions? gestureOptions = null,
         IJpegEncoder? jpeg = null, TimeSpan? discoveryInterval = null, Func<IReadOnlyList<string>>? processProbe = null,
-        Action<string>? diagnostics = null)
+        Action<string>? diagnostics = null, bool allowClaimWhileLogitech = false)
     {
+        _allowClaimWhileLogitech = allowClaimWhileLogitech;
         provider ??= new WindowsHidProvider();
         _clock = clock ?? SystemClock.Instance;
         _discoveryInterval = discoveryInterval ?? TimeSpan.FromSeconds(2);
@@ -191,13 +200,23 @@ public sealed class DirectHardwareService : IHardwareService
                 if (_clock.Frequency > 0 && DateTimeOffset.UtcNow - s.LastBattery > TimeSpan.FromMinutes(1))
                 {
                     s.LastBattery = DateTimeOffset.UtcNow;
-                    await s.Adapter.RefreshBatteryAsync(ct).ConfigureAwait(false);
+                    try { await s.Adapter.RefreshBatteryAsync(ct).ConfigureAwait(false); }
+                    catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                    { _diagnostics?.Invoke("battery refresh failed: " + ex.GetType().Name); } // never abort the pass for the other slot
                     SetStatus(s, ConnectionState.Claimed, s.Adapter.BatteryPercent, s.Adapter.Charging, Join(s.Adapter.ClaimNotes, note));
                 }
                 continue;
             }
             if (DateTimeOffset.UtcNow < s.NextAttempt) continue;
-            await TryClaim(s, note, ct).ConfigureAwait(false);
+            if (logitech.Count > 0 && !_allowClaimWhileLogitech)
+            {
+                if (s.Status.State is not ConnectionState.Absent)
+                    SetStatus(s, ConnectionState.Released, null, null, note + " (not claiming without take-over)");
+                continue;
+            }
+            if (!await s.Gate.WaitAsync(0, ct).ConfigureAwait(false)) continue; // a claim or release is already running
+            try { await TryClaim(s, note, ct).ConfigureAwait(false); }
+            finally { s.Gate.Release(); }
         }
     }
 
@@ -232,21 +251,28 @@ public sealed class DirectHardwareService : IHardwareService
         adapter.Input += OnAdapterInput;
         adapter.Lost += reason => _ = OnLost(s, adapter, reason);
         s.Sink.Target = adapter.RenderSink;
+        if (adapter.IsLost) _ = OnLost(s, adapter, "lost during claim"); // Lost fired before we subscribed; it waits for the gate
         SetStatus(s, ConnectionState.Claimed, adapter.BatteryPercent, adapter.Charging, Join(adapter.ClaimNotes, note));
         if (s.Kind == DeviceKind.Keypad) _ = s.Queue.RepaintAsync(CancellationToken.None); // repaint last good frame after (re)connect
     }
 
     private async Task OnLost(Slot s, IDeviceAdapter adapter, string reason)
     {
-        if (!ReferenceEquals(s.Adapter, adapter)) return;
-        s.Adapter = null;
-        s.Sink.Target = null;
-        adapter.Input -= OnAdapterInput;
-        s.Recognizer.Reset(_clock.Ticks);
-        try { await adapter.ReleaseAsync(CancellationToken.None).ConfigureAwait(false); } catch { }
-        try { await adapter.DisposeAsync().ConfigureAwait(false); } catch { }
-        s.NextAttempt = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(1);
-        SetStatus(s, ConnectionState.Absent, null, null, "Lost: " + reason);
+        await s.Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!ReferenceEquals(s.Adapter, adapter)) return;
+            s.Adapter = null;
+            s.Sink.Target = null;
+            s.NextAttempt = DateTimeOffset.MaxValue; // no re-claim while the old adapter is still releasing (gate also blocks it)
+            adapter.Input -= OnAdapterInput;
+            s.Recognizer.Reset(_clock.Ticks);
+            try { await adapter.ReleaseAsync(CancellationToken.None).ConfigureAwait(false); } catch { }
+            try { await adapter.DisposeAsync().ConfigureAwait(false); } catch { }
+            s.NextAttempt = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(1);
+            SetStatus(s, ConnectionState.Absent, null, null, "Lost: " + reason);
+        }
+        finally { s.Gate.Release(); }
     }
 
     private void OnAdapterInput(RawInputEvent e)

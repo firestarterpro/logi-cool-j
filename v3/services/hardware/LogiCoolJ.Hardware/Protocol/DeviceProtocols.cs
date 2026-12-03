@@ -17,6 +17,16 @@ public static class Hidpp
 
     /// <summary>Divert flags the probes OR into the reporting byte (0x03).</summary>
     public const byte DivertFlags = 0x03;
+    public const byte DivertBit = 0x01, DivertValidBit = 0x02, PersistBit = 0x04, PersistValidBit = 0x08;
+
+    /// <summary>Flags to write back on restore: divert cleared, dvalid set so the device applies the change (REPROG v4 valid-bit layout);
+    /// pvalid is set as well when the original carried the persist bit.</summary>
+    public static byte RestoreFlags(byte originalFlags)
+    {
+        var f = (byte)((originalFlags & ~DivertBit) | DivertValidBit);
+        if ((originalFlags & PersistBit) != 0) f |= PersistValidBit;
+        return f;
+    }
 
     public static byte[] SetCidReporting(ushort cid, CidReporting r) =>
         new[] { (byte)(cid >> 8), (byte)cid, r.Flags, (byte)(r.Remap >> 8), (byte)r.Remap, r.Flags2 };
@@ -47,6 +57,9 @@ public static class Hidpp
 public readonly record struct CidReporting(byte Flags, ushort Remap, byte Flags2)
 {
     public CidReporting Diverted() => this with { Flags = (byte)(Flags | Hidpp.DivertFlags) };
+    /// <summary>The snapshot as it is stored: a divert bit already present in the read flags (left over from a failed claim) is not "original".</summary>
+    public CidReporting AsOriginal() => this with { Flags = (byte)(Flags & ~Hidpp.DivertBit) };
+    public CidReporting ForRestore() => this with { Flags = Hidpp.RestoreFlags(Flags) };
 }
 
 /// <summary>Keypad constants and input decoding.</summary>

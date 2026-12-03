@@ -30,6 +30,8 @@ public interface IDeviceAdapter : IAsyncDisposable
     event Action<RawInputEvent>? Input;
     /// <summary>Raised once when a read or write shows the device went away.</summary>
     event Action<string>? Lost;
+    /// <summary>True once <see cref="Lost"/> was raised, even if nobody was subscribed yet.</summary>
+    bool IsLost => false;
     Task ClaimAsync(CancellationToken cancellationToken);
     Task ReleaseAsync(CancellationToken cancellationToken);
     Task RefreshBatteryAsync(CancellationToken cancellationToken);
@@ -62,6 +64,7 @@ public abstract class AdapterBase : IDeviceAdapter
 
     public event Action<RawInputEvent>? Input;
     public event Action<string>? Lost;
+    public bool IsLost => Volatile.Read(ref _lostRaised) == 1;
 
     public abstract Task ClaimAsync(CancellationToken cancellationToken);
     public abstract Task ReleaseAsync(CancellationToken cancellationToken);
@@ -136,9 +139,9 @@ public abstract class AdapterBase : IDeviceAdapter
         {
             foreach (var cid in cids)
             {
-                var reply = await _client.RequestAsync(_index, Hidpp.ReprogGetCidReporting, Hidpp.GetCidParams(cid), HidppTimeout, ct).ConfigureAwait(false);
-                var original = Hidpp.ParseCidReporting(reply);
-                _snapshots.Add((cid, original));
+                var reply = await _client.RequestAsync(_index, Hidpp.ReprogGetCidReporting, Hidpp.GetCidParams(cid), HidppTimeout, ct, echoBytes: 2).ConfigureAwait(false);
+                var original = Hidpp.ParseCidReporting(reply).AsOriginal();
+                _snapshots.Add((cid, original)); // before the set: a set that times out may still have taken effect, so restore must try
                 await _client.RequestAsync(_index, Hidpp.ReprogSetCidReporting, Hidpp.SetCidReporting(cid, original.Diverted()), HidppTimeout, ct).ConfigureAwait(false);
             }
         }
@@ -152,11 +155,11 @@ public abstract class AdapterBase : IDeviceAdapter
                 string result;
                 try
                 {
-                    await _client.RequestAsync(_index, Hidpp.ReprogSetCidReporting, Hidpp.SetCidReporting(cid, original), RestoreTimeout, ct).ConfigureAwait(false);
+                    await _client.RequestAsync(_index, Hidpp.ReprogSetCidReporting, Hidpp.SetCidReporting(cid, original.ForRestore()), RestoreTimeout, ct).ConfigureAwait(false);
                     try
                     {
-                        var back = Hidpp.ParseCidReporting(await _client.RequestAsync(_index, Hidpp.ReprogGetCidReporting, Hidpp.GetCidParams(cid), RestoreTimeout, ct).ConfigureAwait(false));
-                        result = back == original ? "restored, read-back matches" : "restored, read-back DIFFERS";
+                        var back = Hidpp.ParseCidReporting(await _client.RequestAsync(_index, Hidpp.ReprogGetCidReporting, Hidpp.GetCidParams(cid), RestoreTimeout, ct, echoBytes: 2).ConfigureAwait(false));
+                        result = back.Remap == original.Remap && (back.Flags & Hidpp.DivertBit) == 0 ? "restored, read-back matches" : "restored, read-back DIFFERS";
                     }
                     catch (Exception) { result = "restored, read-back unavailable"; }
                 }

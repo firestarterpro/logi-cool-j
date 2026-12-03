@@ -73,9 +73,9 @@ public sealed class DialpadAdapter : AdapterBase
             if (features.TryGetIndex(Hidpp.FeatureDialpadEncoder, out var enc))
             {
                 _encoderIndex = enc;
+                _encodersEnabled = true; // set before enabling so a failure halfway still switches both off
                 foreach (var e in new[] { DialpadProtocol.EncoderRoller, DialpadProtocol.EncoderDial })
                     await _hidpp.RequestAsync(enc, Hidpp.EncoderSetReporting, new byte[] { e, 0x01 }, HidppTimeout, ct).ConfigureAwait(false);
-                _encodersEnabled = true;
                 notes.Add("encoder reporting on");
             }
             else notes.Add("encoder 0x4610 not found");
@@ -85,6 +85,8 @@ public sealed class DialpadAdapter : AdapterBase
         }
         catch
         {
+            // Undo whatever was already engaged (divert, encoders) before closing handles; ReleaseAsync is bounded by the restore timeouts.
+            try { await ReleaseAsync(CancellationToken.None).ConfigureAwait(false); } catch { /* best effort */ }
             await TearDownAsync().ConfigureAwait(false);
             throw;
         }

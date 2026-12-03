@@ -13,11 +13,13 @@ public sealed class CanvasCompositor
 {
     private const int Size = KeypadGeometry.CanvasSize;
     private readonly byte[] _shadow = new byte[Size * Size * 4];
+    private readonly int[] _glowThickness = new int[KeypadGeometry.Columns * KeypadGeometry.Rows];
 
     public CanvasCompositor() => Clear();
 
     public void Clear()
     {
+        Array.Clear(_glowThickness);
         for (var i = 0; i < _shadow.Length; i += 4) { _shadow[i] = 0; _shadow[i + 1] = 0; _shadow[i + 2] = 0; _shadow[i + 3] = 255; }
     }
 
@@ -47,19 +49,27 @@ public sealed class CanvasCompositor
                 if (c.Image.Width != Size || c.Image.Height != Size)
                     throw new ArgumentException($"Canvas image must be {Size}x{Size}.");
                 Blit(c.Image, 0, 0);
+                Array.Clear(_glowThickness); // the canvas replaced every ring
                 return new[] { new DirtyRegion(0, 0, Copy(c.Image)) };
             case EdgeGlow g:
             {
                 var (tx, ty) = KeypadGeometry.TileOrigin(g.TileIndex);
-                var thick = Math.Clamp(g.ThicknessPx, 1, KeypadGeometry.GutterPx);
-                var (ox, oy, ow, oh) = Clip(tx - thick, ty - thick, KeypadGeometry.TileSize + 2 * thick, KeypadGeometry.TileSize + 2 * thick);
+                var thick = Math.Clamp(g.ThicknessPx, 0, KeypadGeometry.GutterPx);
+                var prev = _glowThickness[g.TileIndex];
+                _glowThickness[g.TileIndex] = thick;
+                var reach = Math.Max(thick, prev);       // a thinner or switched-off glow must also clear the old, wider ring
+                if (reach == 0) return Array.Empty<DirtyRegion>(); // off and nothing lit: no LCD write at all
+                var (ox, oy, ow, oh) = Clip(tx - reach, ty - reach, KeypadGeometry.TileSize + 2 * reach, KeypadGeometry.TileSize + 2 * reach);
                 for (var yy = oy; yy < oy + oh; yy++)
                     for (var xx = ox; xx < ox + ow; xx++)
                     {
                         var inside = xx >= tx && xx < tx + KeypadGeometry.TileSize && yy >= ty && yy < ty + KeypadGeometry.TileSize;
                         if (inside) continue;
+                        var lit = thick > 0 && xx >= tx - thick && xx < tx + KeypadGeometry.TileSize + thick && yy >= ty - thick && yy < ty + KeypadGeometry.TileSize + thick;
                         var o = (yy * Size + xx) * 4;
-                        _shadow[o] = g.Color.B; _shadow[o + 1] = g.Color.G; _shadow[o + 2] = g.Color.R; _shadow[o + 3] = 255;
+                        if (lit) { _shadow[o] = g.Color.B; _shadow[o + 1] = g.Color.G; _shadow[o + 2] = g.Color.R; }
+                        else { _shadow[o] = 0; _shadow[o + 1] = 0; _shadow[o + 2] = 0; }
+                        _shadow[o + 3] = 255;
                     }
                 return new[] { new DirtyRegion(ox, oy, Extract(ox, oy, ow, oh)) };
             }

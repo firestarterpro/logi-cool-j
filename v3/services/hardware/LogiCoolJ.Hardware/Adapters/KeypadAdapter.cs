@@ -134,6 +134,8 @@ public sealed class KeypadAdapter : AdapterBase, IRenderSink
         }
         catch
         {
+            // Undo whatever was already engaged (divert, encoders) before closing handles; ReleaseAsync is bounded by the restore timeouts.
+            try { await ReleaseAsync(CancellationToken.None).ConfigureAwait(false); } catch { /* best effort */ }
             await TearDownAsync().ConfigureAwait(false);
             throw;
         }
@@ -260,13 +262,26 @@ public sealed class KeypadAdapter : AdapterBase, IRenderSink
         return await _ack.WaitAsync(_ackTimeout, Clock, ct).ConfigureAwait(false);
     }
 
+    private static readonly int[] QualityLadder = { DefaultJpegQuality, 60, 50, 40, 30 };
+    private readonly Dictionary<(int W, int H), int> _acceptedQuality = new();
+
+    /// <summary>Starts at the last quality that fit for this image size (not always q70) and only steps down when a frame is too big.</summary>
     internal byte[] EncodeFit(Bitmap32 image)
     {
-        foreach (var q in new[] { DefaultJpegQuality, 60, 50, 40, 30 })
+        var key = (image.Width, image.Height);
+        var start = _acceptedQuality.TryGetValue(key, out var last) ? last : DefaultJpegQuality;
+        foreach (var q in QualityLadder)
         {
+            if (q > start) continue;
             var jpeg = _jpeg.Encode(image, q);
-            if (jpeg.Length <= MaxProvenJpegBytes) return jpeg;
+            if (jpeg.Length <= MaxProvenJpegBytes)
+            {
+                if (_acceptedQuality.Count >= 64) _acceptedQuality.Clear();
+                _acceptedQuality[key] = q;
+                return jpeg;
+            }
         }
+        _acceptedQuality.Remove(key);
         throw new InvalidOperationException("Frame does not fit in the proven JPEG size even at low quality.");
     }
 }

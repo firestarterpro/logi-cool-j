@@ -134,6 +134,7 @@ internal abstract class HidppFake : FakeDevice
     public readonly Dictionary<ushort, (byte Flags, ushort Remap, byte Flags2)> Cids = new();
     public readonly List<string> Log = new();
     public bool Silent;                                   // never answer HID++
+    public Func<byte[], bool>? Intercept;                 // runs first on every HID++ request; may throw IOException (device vanished)
 
     protected byte IndexOf(ushort id) => (byte)(Array.IndexOf(FeatureIds, id) + 1);
 
@@ -148,6 +149,7 @@ internal abstract class HidppFake : FakeDevice
     protected bool HandleCommon(FakeCollection c, byte[] req)
     {
         if (req[0] != 0x11 || Silent) return false;
+        if (Intercept?.Invoke(req) == true) return true;
         var feature = req[2];
         var fn = req[3] >> 4;
         if (feature == 0 && fn == 0) { Answer(c, req, new byte[] { 1, 0, 1 }); return true; }          // IRoot: FeatureSet at index 1

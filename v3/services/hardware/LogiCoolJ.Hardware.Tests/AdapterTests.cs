@@ -44,8 +44,8 @@ public class KeypadAdapterTests
         await a.ExecuteAsync(new BrightnessSet(30), default);
         await a.ReleaseAsync(default);
 
-        Assert.Equal(0x20, dev.Cids[0x01A1].Flags);                  // snapshot restored, not zeroed
-        Assert.Equal(0x00, dev.Cids[0x01A2].Flags);
+        Assert.Equal(0x22, dev.Cids[0x01A1].Flags);                  // snapshot restored (dvalid set so the device applies it), not zeroed
+        Assert.Equal(0x02, dev.Cids[0x01A2].Flags);                  // divert cleared, dvalid set
         Assert.Equal(75, dev.Brightness);                            // brightness put back
         Assert.Contains("read-back matches", a.ReleaseReport);
         Assert.All(provider.Opened, c => Assert.True(c.Disposed));
@@ -250,8 +250,8 @@ public class DialpadAdapterTests
         await a.ReleaseAsync(default);
         Assert.Equal(0, dev.EncoderReporting[0]);
         Assert.Equal(0, dev.EncoderReporting[1]);
-        Assert.Equal(0x10, dev.Cids[0x0056].Flags);
-        Assert.Equal(0x00, dev.Cids[0x0053].Flags);
+        Assert.Equal(0x12, dev.Cids[0x0056].Flags);
+        Assert.Equal(0x02, dev.Cids[0x0053].Flags);
         Assert.Contains("read-back matches", a.ReleaseReport);
         Assert.All(provider.Opened, c => Assert.True(c.Disposed));
     }
@@ -342,7 +342,7 @@ public class ColdBootClaimTests
         var adapter = new KeypadAdapter(provider, SystemClock.Instance, new StubJpeg());
         await adapter.ClaimAsync(default);
         await adapter.ReleaseAsync(default);
-        Assert.Equal(0x00, first.Cids[0x01A1].Flags);
+        Assert.Equal(0x02, first.Cids[0x01A1].Flags);
 
         first.Attached = false;
         var cold = new FakeKeypad();                                   // fresh firmware state, flags 0x00

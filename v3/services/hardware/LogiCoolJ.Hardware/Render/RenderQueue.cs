@@ -145,6 +145,7 @@ public sealed class RenderQueue
 
         var acked = 0;
         var unacked = false;
+        string? softDetail = null;
         for (var i = 0; i < batch.Commands.Count; i++)
         {
             if (!batch.Atomic)
@@ -160,13 +161,17 @@ public sealed class RenderQueue
             {
                 case RenderOutcome.Acknowledged: acked++; Remember(cmd); break;
                 case RenderOutcome.SubmittedUnacknowledged: unacked = true; Remember(cmd); break;
+                case RenderOutcome.Failed when cmd is BrightnessSet:
+                    // A backlight the device refuses must not block every LCD update in the batch.
+                    softDetail = "Brightness not applied: " + detail;
+                    break;
                 default:
                     return Result(batch, outcome, acked, detail, start);
             }
         }
         return unacked
             ? Result(batch, RenderOutcome.SubmittedUnacknowledged, acked, "Device did not acknowledge the commit in time.", start)
-            : Result(batch, RenderOutcome.Acknowledged, acked, null, start);
+            : Result(batch, RenderOutcome.Acknowledged, acked, softDetail, start);
     }
 
     private void Remember(RenderCommand cmd)
@@ -179,14 +184,28 @@ public sealed class RenderQueue
                     _lastFrame.RemoveAll(c => c is CanvasRender or TileRender or RegionRender or EdgeGlow);
                     break;
                 case TileRender t:
-                    _lastFrame.RemoveAll(c => c is TileRender o && o.TileIndex == t.TileIndex);
+                {
+                    var (tx, ty) = KeypadGeometry.TileOrigin(t.TileIndex);
+                    var rect = new Rect(tx, ty, KeypadGeometry.TileSize, KeypadGeometry.TileSize);
+                    _lastFrame.RemoveAll(c => c is TileRender o && o.TileIndex == t.TileIndex
+                        || c is RegionRender or0 && Covers(rect, RectOf(or0)));
                     break;
+                }
                 case RegionRender r:
-                    _lastFrame.RemoveAll(c => c is RegionRender o && o.X == r.X && o.Y == r.Y
-                        && o.Image.Width == r.Image.Width && o.Image.Height == r.Image.Height);
+                {
+                    var rect = RectOf(r);
+                    _lastFrame.RemoveAll(c => c is RegionRender o && Covers(rect, RectOf(o))
+                        || c is TileRender ot && Covers(rect, TileRect(ot)));
+                    // Varying partially-overlapping regions cannot be merged without a shadow canvas; bound the memory instead.
+                    const int MaxRegions = 32;
+                    var count = _lastFrame.Count(c => c is RegionRender);
+                    while (count-- >= MaxRegions)
+                        _lastFrame.RemoveAt(_lastFrame.FindIndex(c => c is RegionRender));
                     break;
+                }
                 case EdgeGlow g:
                     _lastFrame.RemoveAll(c => c is EdgeGlow o && o.TileIndex == g.TileIndex);
+                    if (g.ThicknessPx <= 0) return; // off: nothing to replay on a freshly cleared canvas
                     break;
                 case BrightnessSet:
                     _lastFrame.RemoveAll(c => c is BrightnessSet);
@@ -195,4 +214,10 @@ public sealed class RenderQueue
             _lastFrame.Add(cmd);
         }
     }
+
+    private readonly record struct Rect(int X, int Y, int W, int H);
+    private static Rect RectOf(RegionRender r) => new(r.X, r.Y, r.Image.Width, r.Image.Height);
+    private static Rect TileRect(TileRender t) { var (x, y) = KeypadGeometry.TileOrigin(t.TileIndex); return new(x, y, KeypadGeometry.TileSize, KeypadGeometry.TileSize); }
+    private static bool Covers(Rect outer, Rect inner) =>
+        inner.X >= outer.X && inner.Y >= outer.Y && inner.X + inner.W <= outer.X + outer.W && inner.Y + inner.H <= outer.Y + outer.H;
 }
