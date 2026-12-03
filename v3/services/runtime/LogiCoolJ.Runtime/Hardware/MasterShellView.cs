@@ -21,11 +21,12 @@ public static class MasterShellView
         _ => LiveState.Idle,
     };
 
-    public static DynamicView Build(StagingService staging)
+    public static DynamicView Build(StagingService staging, Privacy.PrivacyRouter? privacy = null)
     {
         var slots = new SlotAssignment[9];
         var args = new Dictionary<int, IReadOnlyDictionary<string, string>>();
-        var items = staging.List().Where(t => t.State != StagingState.Cancelled).Take(5).ToList();
+        // Stable order (creation time): a passive update or expiry never moves a tile under the dial selection.
+        var items = staging.List().Where(t => t.State != StagingState.Cancelled).OrderByDescending(t => t.CreatedAt).ThenBy(t => t.TransactionId, StringComparer.Ordinal).Take(5).ToList();
         for (var i = 0; i < 5; i++)
         {
             if (i < items.Count)
@@ -34,7 +35,7 @@ public static class MasterShellView
                 var badge = tx.State == StagingState.Staged && tx.Blockers.Count > 0 ? "BLK"
                     : tx.State == StagingState.Failed ? "ERR" : tx.State == StagingState.Succeeded ? "OK"
                     : tx.State == StagingState.Approved ? "RUN?" : null;
-                slots[i] = new SlotAssignment(i, SlotRole.Workspace, BuiltinIds.MasterShellRun, FirstToken(tx.Command.Text), "terminal", StateFor(tx, staging.HasCurrentGrant(tx.TransactionId)), badge);
+                slots[i] = new SlotAssignment(i, SlotRole.Workspace, BuiltinIds.MasterShellRun, Label(tx, privacy), "terminal", StateFor(tx, staging.HasCurrentGrant(tx.TransactionId)), badge);
                 args[i] = new Dictionary<string, string> { ["transactionId"] = tx.TransactionId };
             }
             else slots[i] = new SlotAssignment(i, SlotRole.Empty, null, null, null, LiveState.Idle, null);
@@ -44,6 +45,14 @@ public static class MasterShellView
         slots[7] = new SlotAssignment(7, SlotRole.Pinned, BuiltinIds.MasterShellCopyResult, "Copy", "copy", LiveState.Idle, null);
         slots[8] = new SlotAssignment(8, SlotRole.Pinned, "nav.back", "Back", "back", LiveState.Idle, null);
         return new DynamicView(new SurfaceView(ViewId, "MasterShell", slots, true), args);
+    }
+
+    /// <summary>Raw command text is never drawn on a tile: sensitive commands show a fixed label.</summary>
+    private static string Label(StagingTransaction tx, Privacy.PrivacyRouter? privacy)
+    {
+        if (privacy is null) return FirstToken(tx.Command.Text ?? "");
+        var d = privacy.Classify(tx.Command.Text ?? "", false, Privacy.PrivacyRouter.LocalDestination);
+        return d.Sensitivity is Sensitivity.Secret or Sensitivity.Confidential or Sensitivity.Uncertain ? "CMD (redacted)" : FirstToken(tx.Command.Text ?? "");
     }
 
     private static string FirstToken(string text)

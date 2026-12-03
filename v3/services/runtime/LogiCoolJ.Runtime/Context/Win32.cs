@@ -39,7 +39,11 @@ internal static class Native
     [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GlobalUnlock(IntPtr mem);
     [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalFree(IntPtr mem);
 
-    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [StructLayout(LayoutKind.Sequential)] public struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
+    [DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FLASHWINFO info);
 }
 
 /// <summary>Real window API. Observations only, except <see cref="Activate"/> which is a deliberate Return action.</summary>
@@ -61,16 +65,40 @@ public sealed class Win32WindowApi : IWindowApi
         catch (InvalidOperationException) { return false; }
     }
 
+    public bool IsAlive(long hwnd, int processId, long? processStartTicks)
+    {
+        if (!IsAlive(hwnd, processId)) return false;
+        if (processStartTicks is not { } want) return true;
+        return StartTicks(processId) is { } have && Math.Abs(have - want) < TimeSpan.TicksPerSecond * 2;
+    }
+
+    public static long? StartTicks(int processId)
+    {
+        try { using var p = Process.GetProcessById(processId); return p.StartTime.ToUniversalTime().Ticks; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { return null; }
+    }
+
     public bool Activate(long hwnd)
     {
         var h = (IntPtr)hwnd;
         if (!Native.IsWindow(h)) return false;
         if (Native.IsIconic(h)) Native.ShowWindow(h, 9 /* SW_RESTORE */);
-        // The ALT key tap lets SetForegroundWindow succeed from a background process after a deliberate owner action.
-        Native.keybd_event(0x12, 0, 0, UIntPtr.Zero);
-        Native.keybd_event(0x12, 0, 2, UIntPtr.Zero);
-        Native.BringWindowToTop(h);
-        return Native.SetForegroundWindow(h);
+        // No synthetic keystrokes (an Alt tap would land in whatever window is foreground). Attach to the foreground thread's input
+        // queue for the duration of the call so SetForegroundWindow is allowed after a deliberate owner action.
+        var fg = Native.GetForegroundWindow();
+        var fgThread = fg == IntPtr.Zero ? 0 : Native.GetWindowThreadProcessId(fg, out _);
+        var cur = Native.GetCurrentThreadId();
+        var attached = fgThread != 0 && fgThread != cur && Native.AttachThreadInput(cur, fgThread, true);
+        bool ok;
+        try { Native.BringWindowToTop(h); ok = Native.SetForegroundWindow(h); }
+        finally { if (attached) Native.AttachThreadInput(cur, fgThread, false); }
+        if (!ok)
+        {
+            // Last resort: flash the taskbar entry instead of forcing focus.
+            var fi = new Native.FLASHWINFO { cbSize = (uint)Marshal.SizeOf<Native.FLASHWINFO>(), hwnd = h, dwFlags = 3 /* FLASHW_ALL */, uCount = 3 };
+            Native.FlashWindowEx(ref fi);
+        }
+        return ok;
     }
 
     public IReadOnlyList<WindowRef> ListTopLevel()
@@ -95,25 +123,34 @@ public sealed class Win32WindowApi : IWindowApi
         Native.GetWindowTextW(h, sb, sb.Capacity);
         string name = "";
         try { using var p = Process.GetProcessById((int)pid); name = p.ProcessName; } catch { }
-        return new WindowRef((long)h, (int)pid, name, sb.ToString(), DateTimeOffset.UtcNow);
+        return new WindowRef((long)h, (int)pid, name, sb.ToString(), DateTimeOffset.UtcNow) { ProcessStartTicks = StartTicks((int)pid) };
     }
+}
+
+/// <summary>The clipboard is held by another application. Different from an empty clipboard.</summary>
+public sealed class ClipboardBusyException : IOException
+{
+    public ClipboardBusyException() : base("The clipboard is busy (another app is using it). Try again in a moment.") { }
 }
 
 public sealed class Win32Clipboard : IClipboardAccess
 {
+    /// <summary>Exponential backoff, about one second in total.</summary>
     private static bool Open()
     {
-        for (var i = 0; i < 10; i++)
+        var delay = 10;
+        for (var i = 0; i < 8; i++)
         {
             if (Native.OpenClipboard(IntPtr.Zero)) return true;
-            Thread.Sleep(15);
+            Thread.Sleep(delay);
+            delay = Math.Min(delay * 2, 250);
         }
         return false;
     }
 
     public string? GetText()
     {
-        if (!Open()) return null;
+        if (!Open()) throw new ClipboardBusyException();
         try
         {
             if (!Native.IsClipboardFormatAvailable(Native.CF_UNICODETEXT)) return null;
@@ -153,7 +190,7 @@ public sealed class Win32Clipboard : IClipboardAccess
 
     public void SetText(string text)
     {
-        if (!Open()) throw new IOException("Clipboard is busy.");
+        if (!Open()) throw new ClipboardBusyException();
         try
         {
             Native.EmptyClipboard();

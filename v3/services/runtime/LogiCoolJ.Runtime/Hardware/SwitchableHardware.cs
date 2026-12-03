@@ -11,6 +11,10 @@ public sealed class SwitchableHardware : IHardwareService
     private readonly object _gate = new();
     private IHardwareService _active;
     public string Mode { get; private set; }
+    /// <summary>True after a hand back (StopAsync) until the devices are started again. Mode alone cannot tell "claiming" from "released".</summary>
+    public bool Released { get; private set; }
+    /// <summary>Host-supplied refusal check run before every (re)start of a non-simulated service: returns a message to refuse, or null.</summary>
+    public Func<string?>? StartGuard { get; set; }
 
     public event EventHandler<DeviceStatus>? DeviceStatusChanged;
     public event EventHandler<RawInputEvent>? RawInput;
@@ -26,8 +30,18 @@ public sealed class SwitchableHardware : IHardwareService
     public IHardwareSimulator? Simulator => Active as IHardwareSimulator;
     public IReadOnlyList<DeviceStatus> Devices => Active.Devices;
     public DeviceCapabilities? GetCapabilities(string deviceId) => Active.GetCapabilities(deviceId);
-    public Task StartAsync(CancellationToken ct) => Active.StartAsync(ct);
-    public Task StopAsync(CancellationToken ct) => Active.StopAsync(ct);
+    public async Task StartAsync(CancellationToken ct)
+    {
+        if (Active is not IHardwareSimulator && StartGuard?.Invoke() is { } refusal) throw new InvalidOperationException(refusal);
+        await Active.StartAsync(ct).ConfigureAwait(false);
+        Released = false;
+    }
+
+    public async Task StopAsync(CancellationToken ct)
+    {
+        await Active.StopAsync(ct).ConfigureAwait(false);
+        Released = true;
+    }
     public Task<RenderResult> RenderAsync(RenderBatch batch, CancellationToken ct) => Active.RenderAsync(batch, ct);
     public Task<RenderResult?> RepaintAsync(string deviceId, CancellationToken ct) => Active.RepaintAsync(deviceId, ct);
 
@@ -42,11 +56,13 @@ public sealed class SwitchableHardware : IHardwareService
     public async Task SwitchAsync(IHardwareService next, string mode, CancellationToken ct)
     {
         IHardwareService old;
+        if (next is not IHardwareSimulator && StartGuard?.Invoke() is { } refusal) throw new InvalidOperationException(refusal);
         lock (_gate) old = _active;
         await old.StopAsync(ct).ConfigureAwait(false);
         Wire(next);
         lock (_gate) { _active = next; Mode = mode; }
         await next.StartAsync(ct).ConfigureAwait(false);
+        Released = false;
         foreach (var d in next.Devices) DeviceStatusChanged?.Invoke(this, d);
         if (old is IAsyncDisposable ad) await ad.DisposeAsync().ConfigureAwait(false);
     }

@@ -28,7 +28,10 @@ public sealed class PrivacyRouter : IPrivacyRouter
         new("url-credentials", new Regex(@"(?i)\b[a-z][a-z0-9+.\-]*://[^\s/:@]+:([^\s/@]{3,})@", RegexOptions.Compiled, Timeout), 1),
         new("connection-string", new Regex(@"(?i)\b(?:server|data source|host)\s*=[^;\r\n]+;[^\r\n]*?\b(?:password|pwd)\s*=\s*([^;\r\n""']{3,})", RegexOptions.Compiled, Timeout), 1),
         new("secure-string-literal", new Regex(@"(?i)ConvertTo-SecureString\s+['""]([^'""]{3,})['""]\s+-AsPlainText", RegexOptions.Compiled, Timeout), 1),
-        new("password-assignment", new Regex(@"(?i)\b(?:password|passwd|pwd|secret|api[_\-]?key|apikey|access[_\-]?key|auth[_\-]?token|client[_\-]?secret|token)\b\s*[:=]\s*[""']?([^\s""';,]{4,})", RegexOptions.Compiled, Timeout), 1),
+        new("password-assignment", new Regex(@"(?i)(?<![A-Za-z0-9])[A-Za-z0-9_\-]*(?:password|passwd|pwd|secret|api[_\-]?key|apikey|access[_\-]?key|auth[_\-]?token|client[_\-]?secret|token)[A-Za-z0-9_\-]*\s*[:=]\s*[""']?([^\s""';,]{4,})", RegexOptions.Compiled, Timeout), 1),
+        new("password-argument", new Regex(@"(?i)(?<![A-Za-z0-9])--?(?:password|passwd|pwd|token|secret|api-?key)[ =:]\s*[""']?([^\s""';,\-][^\s""';,]{3,})", RegexOptions.Compiled, Timeout), 1),
+        new("auth-header", new Regex(@"(?i)\bAuthorization\s*:\s*(?:Basic|Bearer|Token)\s+([A-Za-z0-9._~+/=\-]{8,})", RegexOptions.Compiled, Timeout), 1),
+        new("vendor-key", new Regex(@"(?<![A-Za-z0-9])(?:(?:sk|rk|pk)_live_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_\-]{30,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,})", RegexOptions.Compiled, Timeout), 0),
     };
 
     private static readonly Regex Entropy = new(@"[A-Za-z0-9+/=_\-]{32,}", RegexOptions.Compiled, Timeout);
@@ -50,12 +53,16 @@ public sealed class PrivacyRouter : IPrivacyRouter
         {
             try { if (p.IsMatch(text)) ownerHit = true; } catch (RegexMatchTimeoutException) { ownerHit = true; }
         }
-        var uncertain = findings.Count == 0 && LooksUncertain(text);
+        var entropySpans = findings.Count == 0 ? EntropySpans(text) : new List<PrivacyFinding>();
+        var uncertain = entropySpans.Count > 0;
 
         var sensitivity = findings.Count > 0 ? Sensitivity.Secret
             : ownerHit ? Sensitivity.Confidential
             : uncertain ? Sensitivity.Uncertain
             : Sensitivity.Normal;
+
+        // Uncertain text is redacted for storage and display like a secret (its spans are the findings), but stays "Uncertain" for routing.
+        if (sensitivity == Sensitivity.Uncertain) findings = entropySpans;
 
         var local = string.Equals(intendedDestination, LocalDestination, StringComparison.OrdinalIgnoreCase);
         PrivacyRoute route;
@@ -83,13 +90,24 @@ public sealed class PrivacyRouter : IPrivacyRouter
         return new PrivacyDecision(sensitivity, route, findings, reason, ownerMarkedConfidential);
     }
 
+    /// <summary>True when the caller flagged the text or any owner-configured confidential pattern matches (a timeout fails closed).</summary>
+    public bool IsOwnerConfidential(string text, bool flagged)
+    {
+        if (flagged) return true;
+        foreach (var p in _ownerPatterns())
+        {
+            try { if (p.IsMatch(text ?? "")) return true; } catch (RegexMatchTimeoutException) { return true; }
+        }
+        return false;
+    }
+
     public string Redact(string text, PrivacyDecision decision)
     {
         if (string.IsNullOrEmpty(text)) return text;
-        if (decision.Findings.Count == 0)
-            return decision.Sensitivity == Sensitivity.Confidential
-                ? $"[REDACTED:confidential length={text.Length}]"
-                : text;
+        // Owner-confidential patterns always win: the whole text goes, whether or not secret findings also exist.
+        if (decision.Sensitivity == Sensitivity.Confidential || IsOwnerConfidential(text, decision.OwnerMarkedConfidential))
+            return $"[REDACTED:confidential length={text.Length}]";
+        if (decision.Findings.Count == 0) return text;
         var sb = new StringBuilder();
         var pos = 0;
         foreach (var f in decision.Findings.OrderBy(f => f.Start))
@@ -108,7 +126,7 @@ public sealed class PrivacyRouter : IPrivacyRouter
     public string RedactForStorage(string text, bool ownerMarkedConfidential)
     {
         var d = Classify(text, ownerMarkedConfidential, LocalDestination);
-        return d.Sensitivity is Sensitivity.Secret or Sensitivity.Confidential ? Redact(text, d) : text;
+        return d.Sensitivity is Sensitivity.Secret or Sensitivity.Confidential or Sensitivity.Uncertain || d.OwnerMarkedConfidential ? Redact(text, d) : text;
     }
 
     private static List<PrivacyFinding> FindSecrets(string text)
@@ -124,7 +142,7 @@ public sealed class PrivacyRouter : IPrivacyRouter
                     if (g.Success && g.Length > 0) raw.Add(new PrivacyFinding(rule.Kind, g.Index, g.Length));
                 }
             }
-            catch (RegexMatchTimeoutException) { raw.Add(new PrivacyFinding("scan-timeout", 0, Math.Min(text.Length, 1))); }
+            catch (RegexMatchTimeoutException) { raw.Add(new PrivacyFinding("scan-timeout", 0, text.Length)); }
         }
         // merge overlaps, keep the earliest kind
         var merged = new List<PrivacyFinding>();
@@ -145,18 +163,19 @@ public sealed class PrivacyRouter : IPrivacyRouter
         return merged;
     }
 
-    private static bool LooksUncertain(string text)
+    private static List<PrivacyFinding> EntropySpans(string text)
     {
+        var list = new List<PrivacyFinding>();
         try
         {
             foreach (Match m in Entropy.Matches(text))
             {
-                var s = m.Value;
-                var classes = (s.Any(char.IsLower) ? 1 : 0) + (s.Any(char.IsUpper) ? 1 : 0) + (s.Any(char.IsDigit) ? 1 : 0);
-                if (classes >= 3 && s.Distinct().Count() >= 16) return true;
+                var v = m.Value;
+                var classes = (v.Any(char.IsLower) ? 1 : 0) + (v.Any(char.IsUpper) ? 1 : 0) + (v.Any(char.IsDigit) ? 1 : 0);
+                if (classes >= 3 && v.Distinct().Count() >= 16) list.Add(new PrivacyFinding("high-entropy", m.Index, m.Length));
             }
         }
-        catch (RegexMatchTimeoutException) { return true; }
-        return false;
+        catch (RegexMatchTimeoutException) { return new List<PrivacyFinding> { new("scan-timeout", 0, text.Length) }; }
+        return list;
     }
 }

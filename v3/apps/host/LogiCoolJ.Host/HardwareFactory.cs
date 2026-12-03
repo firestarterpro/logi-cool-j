@@ -15,6 +15,17 @@ public sealed class HardwareFactory
     private readonly Action<string> _log;
     public SwitchableHardware Hardware { get; private set; } = null!;
     public bool StartedAlready { get; private set; }
+    /// <summary>True only for an explicit --direct launch: the owner asked to claim even while Logitech software runs.</summary>
+    public bool ExplicitDirect { get; private set; }
+
+    /// <summary>Refusal text while a non-explicit direct service would claim devices next to running Logitech software, else null.</summary>
+    public string? ClaimRefusal()
+    {
+        if (ExplicitDirect) return null;
+        var running = LogitechProcesses();
+        return running.Count == 0 ? null
+            : "Logitech software is running (" + string.Join(", ", running) + "). Close Logitech Options+ yourself (Logi Cool J never stops Logitech processes), then try again.";
+    }
 
     public HardwareFactory(Action<string> log) => _log = log;
 
@@ -22,8 +33,13 @@ public sealed class HardwareFactory
 
     public async Task<SwitchableHardware> CreateAsync(HardwareMode mode)
     {
-        if (mode == HardwareMode.Simulator) return Hardware = new SwitchableHardware(new SimulatedHardwareService(), "simulator");
-        if (mode == HardwareMode.Direct) return Hardware = new SwitchableHardware(new DirectHardwareService(diagnostics: _log), "direct");
+        ExplicitDirect = mode == HardwareMode.Direct;
+        if (mode == HardwareMode.Simulator) return Hardware = Guarded(new SwitchableHardware(new SimulatedHardwareService(), "simulator"));
+        if (mode == HardwareMode.Direct)
+        {
+            _log("explicit --direct launch: AllowClaimWhileLogitech=true (the owner chose to claim even while Logitech software runs).");
+            return Hardware = Guarded(new SwitchableHardware(new DirectHardwareService(diagnostics: _log, allowClaimWhileLogitech: true), "direct"));
+        }
         if (LogitechProcesses().Count == 0)
         {
             var direct = new DirectHardwareService(diagnostics: _log);
@@ -33,7 +49,7 @@ public sealed class HardwareFactory
                 var deadline = DateTime.UtcNow.AddSeconds(3);
                 while (DateTime.UtcNow < deadline)
                 {
-                    if (direct.Devices.Any(d => d.State == ConnectionState.Claimed)) { StartedAlready = true; return Hardware = new SwitchableHardware(direct, "direct"); }
+                    if (direct.Devices.Any(d => d.State == ConnectionState.Claimed)) { StartedAlready = true; return Hardware = Guarded(new SwitchableHardware(direct, "direct")); }
                     await Task.Delay(250);
                 }
                 await direct.StopAsync(CancellationToken.None);
@@ -41,17 +57,26 @@ public sealed class HardwareFactory
             catch (Exception ex) { _log("direct hardware unavailable: " + ex.GetType().Name); }
             await direct.DisposeAsync();
         }
-        return Hardware = new SwitchableHardware(new SimulatedHardwareService(), "simulator");
+        return Hardware = Guarded(new SwitchableHardware(new SimulatedHardwareService(), "simulator"));
     }
 
-    /// <summary>Take over from Logitech: refused while any Logitech process runs. The owner closes Options+ first.</summary>
+    private SwitchableHardware Guarded(SwitchableHardware h) { h.StartGuard = ClaimRefusal; return h; }
+
+    /// <summary>
+    /// Take over from Logitech: refused while any Logitech process runs (the owner closes Options+ first). Works again after a
+    /// hand back, because "already direct" means the devices are actually claimed, not just that the mode string says direct.
+    /// </summary>
     public async Task<(bool Ok, string Message)> TakeOverAsync()
     {
-        var running = LogitechProcesses();
-        if (Hardware.Mode == "direct") return (true, "Already in direct mode.");
-        if (running.Count > 0)
-            return (false, "Logitech software is running (" + string.Join(", ", running) + "). Close Logitech Options+ yourself (Logi Cool J never stops Logitech processes), then try again.");
-        await Hardware.SwitchAsync(new DirectHardwareService(diagnostics: _log), "direct", CancellationToken.None);
+        if (Hardware.Mode == "direct" && !Hardware.Released) return (true, "Already in direct mode.");
+        var refusal = ClaimRefusal();
+        if (refusal is not null) return (false, refusal);
+        try
+        {
+            if (Hardware.Mode == "direct") await Hardware.StartAsync(CancellationToken.None); // released earlier: claim the same service again
+            else await Hardware.SwitchAsync(new DirectHardwareService(diagnostics: _log), "direct", CancellationToken.None);
+        }
+        catch (InvalidOperationException ex) { return (false, ex.Message); }
         return (true, "Direct mode. Use Hand back to Logitech to release the devices.");
     }
 

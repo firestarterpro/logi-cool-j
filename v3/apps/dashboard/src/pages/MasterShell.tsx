@@ -177,6 +177,8 @@ export function MasterShell({ reviewTx, clearReview }: PageProps) {
                   <button disabled={busy || !canApprove} onClick={() => void act(() => api.post(`/mastershell/${tx.transactionId}/approve`, { fingerprint: tx.fingerprint }), 'Approved. Run it here or press Choose on the Dialpad.')}>Approve only</button>
                   <button disabled={busy || !detail!.hasGrant} onClick={() => void invoke(`/mastershell/${tx.transactionId}/run`)}>Run approved</button>
                   <button disabled={busy || !tx.command.workingDirectory} onClick={() => void invoke(`/mastershell/${tx.transactionId}/open-terminal`)} data-testid="open-terminal">Open in terminal</button>
+                  {tx.state === 'expired' || tx.state === 'invalidated'
+                    ? <button disabled={busy} onClick={() => void saveEdit()} data-testid="restage">Re-stage</button> : null}
                   <button class="danger" disabled={busy} onClick={() => void invoke(`/mastershell/${tx.transactionId}/cancel`)}>Cancel</button>
                 </div>
                 <p class="muted small">Open in terminal puts the exact command on the clipboard and opens a terminal in the directory. It never types or sends it.</p>

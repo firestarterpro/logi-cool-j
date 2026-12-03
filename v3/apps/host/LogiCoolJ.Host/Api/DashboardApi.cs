@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using LogiCoolJ.Contracts.Hardware;
+using LogiCoolJ.Contracts.Library;
 using LogiCoolJ.Contracts.Runtime;
 using LogiCoolJ.Runtime;
 using LogiCoolJ.Runtime.Actions;
@@ -89,7 +90,8 @@ public sealed class DashboardApi
         api.MapGet("/library", () => BuildLibrary());
         api.MapGet("/projects", () => _rt.Profile.Current.Projects.Select(p => new ProjectDto(p.Id, p.Name, p.RootPath, p.DefaultShell)));
         api.MapGet("/windows", () => _rt.Context.ListWindows().Select(w => new WindowDto(w.Hwnd, w.ProcessId, w.ProcessName, w.Title)));
-        api.MapPost("/invoke", async (InvokeBody b) => await Invoke(b.ActionId, b.Arguments, confirmedByDashboard: true));
+        api.MapPost("/actions/review", (ReviewBody b) => Results.Json(IssueReview(b.ActionId), Json));
+        api.MapPost("/invoke", async (InvokeBody b) => await InvokeFromDashboard(b));
         api.MapPost("/library/slot", (SlotBody b) => SetSlot(b));
         api.MapPost("/profile/reload", () => { _rt.Profile.Load(); return Results.Ok(new { issues = _rt.Profile.Current.Issues }); });
 
@@ -205,11 +207,60 @@ public sealed class DashboardApi
         return ctx.Response.WriteAsJsonAsync(new ErrorDto(code, message), Json);
     }
 
+    // ---------- explicit confirmation (never auto-set by the server) ----------
+
+    private sealed record Nonce(string ActionId, DateTimeOffset Expires);
+    private readonly Dictionary<string, Nonce> _nonces = new();
+    private static readonly TimeSpan NonceLifetime = TimeSpan.FromMinutes(2);
+
+    private (bool Required, bool Typed, string Risk, string Confirmation) ConfirmationFor(string actionId)
+    {
+        var p = _rt.Profile.Current;
+        var action = p.FindAction(actionId); var recipe = action is null ? p.FindRecipe(actionId) : null;
+        if (action is null && recipe is null) return (false, false, "read", "none");
+        var risk = action?.Risk ?? recipe!.Risk; var conf = action?.Confirmation ?? recipe!.Confirmation;
+        var typed = conf == Confirmations.TypedConfirmation;
+        return (risk != Risks.Read || conf is Confirmations.Approve or Confirmations.TypedConfirmation, typed, risk, conf);
+    }
+
+    private ReviewDto IssueReview(string actionId)
+    {
+        var (required, typed, risk, conf) = ConfirmationFor(actionId);
+        if (!required) return new ReviewDto(actionId, false, false, null, null, risk, conf);
+        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+        lock (_nonces)
+        {
+            foreach (var k in _nonces.Where(kv => kv.Value.Expires < DateTimeOffset.UtcNow).Select(kv => kv.Key).ToList()) _nonces.Remove(k);
+            _nonces[nonce] = new Nonce(actionId, DateTimeOffset.UtcNow + NonceLifetime);
+        }
+        return new ReviewDto(actionId, true, typed, nonce, typed ? actionId : null, risk, conf);
+    }
+
+    private bool ConsumeNonce(string? nonce, string actionId)
+    {
+        if (string.IsNullOrEmpty(nonce)) return false;
+        lock (_nonces)
+        {
+            if (!_nonces.Remove(nonce, out var n)) return false;
+            return n.ActionId == actionId && n.Expires > DateTimeOffset.UtcNow;
+        }
+    }
+
+    private async Task<IResult> InvokeFromDashboard(InvokeBody b)
+    {
+        var args = b.Arguments is null ? new Dictionary<string, string>() : new Dictionary<string, string>(b.Arguments);
+        args.Remove("confirmed"); // a client can never assert its own confirmation
+        var (required, typed, _, _) = ConfirmationFor(b.ActionId);
+        if (required && ConsumeNonce(b.ConfirmationNonce, b.ActionId)
+            && (!typed || string.Equals(b.TypedPhrase?.Trim(), b.ActionId, StringComparison.Ordinal)))
+            args["confirmed"] = "true";
+        return await Invoke(b.ActionId, args, confirmedByDashboard: false);
+    }
+
     private async Task<IResult> Invoke(string actionId, Dictionary<string, string>? args, bool confirmedByDashboard)
     {
         var a = args is null ? new Dictionary<string, string>() : new Dictionary<string, string>(args);
-        // The Dashboard button press is the deliberate confirmation for consequential launch/url/provider actions.
-        if (confirmedByDashboard) a["confirmed"] = "true";
+        if (confirmedByDashboard) a["confirmed"] = "true"; // internal MasterShell/Forge/Catcher endpoints only (built-ins, no consequential binding)
         var r = await _rt.Invoker.InvokeAsync(new InvocationRequest(actionId, InvocationSource.Dashboard, a, null), default);
         return Results.Json(new { result = r, staging = r.TransactionId is null ? null : await TryView(r.TransactionId) }, Json);
     }
@@ -232,7 +283,9 @@ public sealed class DashboardApi
         var grant = _rt.Staging.GetGrant(tx.TransactionId);
         var result = includeResult ? _rt.Staging.GetResult(tx.TransactionId) : null;
         bool? verified = tx.Command.ReturnTarget.Window is null ? null : _rt.Context.VerifyReturnTargetAsync(tx.Command.ReturnTarget, default).GetAwaiter().GetResult();
-        var first = tx.Command.Text.TrimStart().Split('\n', 2)[0].Trim();
+        // The one-line summary is never raw text when the command is sensitive.
+        var sensitive = d.Sensitivity is Sensitivity.Secret or Sensitivity.Confidential or Sensitivity.Uncertain;
+        var first = sensitive ? "(redacted: sensitive command)" : tx.Command.Text.TrimStart().Split('\n', 2)[0].Trim();
         return new StagingViewDto(tx, grant is not null, grant?.ExpiresAt, result, includeResult && result is not null ? _rt.Staging.GetResultText(tx.TransactionId) : null,
             new PrivacyViewDto(d.Sensitivity.ToString().ToLowerInvariant(), d.Route.ToString().ToLowerInvariant(), d.Findings.Select(f => f.Kind).Distinct().ToList(), d.Reason),
             verified, first.Length > 80 ? first[..80] + "…" : first);
@@ -251,7 +304,7 @@ public sealed class DashboardApi
         var issues = p.Issues.Where(i => i.Severity != "info").ToList();
         await Task.CompletedTask;
         var lp = HardwareFactory.LogitechProcesses();
-        return new StateDto("0.1.0", _mode, lp, _mode != "direct" && lp.Count == 0, _rt.Root.Root, true, "Loopback only. No outbound network calls are made.",
+        return new StateDto("0.1.0", _mode, lp, (_mode != "direct" || _hardware.Released) && lp.Count == 0, _rt.Root.Root, true, "Loopback only. No outbound network calls are made.",
             Devices(), providers,
             new PrivacyStateDto(p.Privacy.OutboundEnabled, "local", p.Privacy.ConfidentialPatterns.Count,
                 p.Privacy.OutboundEnabled ? "An outbound route is enabled; every send needs your review." : "No outbound AI route is enabled. Text stays on this machine."),
@@ -259,7 +312,11 @@ public sealed class DashboardApi
             new ProfileStateDto(issues.Count(i => i.Severity == "error"), issues.Count(i => i.Severity == "warning"), p.LoadedAt, issues),
             staging.Count(t => t.State is StagingState.Staged or StagingState.Approved or StagingState.Running),
             staging.Count(t => t.State == StagingState.Staged),
-            _rt.Projection.CurrentView.ViewId, _rt.Projection.ViewStack);
+            _rt.Projection.CurrentView.ViewId, _rt.Projection.ViewStack)
+        {
+            DataRootInfo = LogiCoolJ.Runtime.Diagnostics.DataRootDiagnostics.Describe(_rt.Root, _rt.Completion.InboxRoots()),
+            HardwareReleased = _hardware.Released,
+        };
     }
 
     private IReadOnlyList<DeviceDto> Devices() => _rt.Hardware.Devices.Select(d =>

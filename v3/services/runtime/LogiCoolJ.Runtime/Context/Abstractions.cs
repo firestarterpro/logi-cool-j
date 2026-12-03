@@ -16,6 +16,8 @@ public interface IWindowApi
     WindowRef? GetForeground();
     WindowRef? Get(long hwnd);
     bool IsAlive(long hwnd, int processId);
+    /// <summary>Alive and still the same process instance (start time matches). Defaults to the pid-only check.</summary>
+    bool IsAlive(long hwnd, int processId, long? processStartTicks) => IsAlive(hwnd, processId);
     /// <summary>Only called from a deliberate owner action.</summary>
     bool Activate(long hwnd);
     IReadOnlyList<WindowRef> ListTopLevel();

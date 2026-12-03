@@ -67,7 +67,7 @@ public sealed class StagingService : IStagingService
         var cmd = NormalizeCommand(command);
         var id = Guid.NewGuid().ToString("N")[..12];
         var tx = Build(id, 1, origin, cmd, contextSnapshotId, now, now, now.AddMinutes(_profile().Settings.StagingExpiryMinutes), StagingState.Staged);
-        lock (_gate) _entries[id] = new Entry { Tx = tx, Sensitive = IsSensitive(tx.Command.Text) };
+        lock (_gate) { _entries[id] = new Entry { Tx = tx, Sensitive = IsSensitive(tx.Command) }; EvictOld(); }
         Persist(id);
         Notify(id);
         return Task.FromResult(tx);
@@ -75,19 +75,29 @@ public sealed class StagingService : IStagingService
 
     public Task<StagingTransaction> EditAsync(string transactionId, StagedCommand command, CancellationToken cancellationToken)
     {
+        StagingTransaction cur;
         lock (_gate)
         {
             var e = Get(transactionId);
             Refresh(e);
             if (e.Tx.State is StagingState.Running or StagingState.Succeeded or StagingState.Failed or StagingState.Cancelled)
                 throw new StagingException("state", $"A {e.Tx.State} transaction cannot be edited. Stage a new one.");
-            var now = _time.GetUtcNow();
-            var cmd = NormalizeCommand(command);
-            var rev = e.Tx.Revision + 1;
+            cur = e.Tx;
+        }
+        // Filesystem probes (Build computes blockers) run outside the lock so a slow or offline path cannot stall staging.
+        var now = _time.GetUtcNow();
+        var cmd = NormalizeCommand(command);
+        var rev = cur.Revision + 1;
+        var built = Build(transactionId, rev, cur.Origin, cmd, cur.ContextSnapshotId, cur.CreatedAt, now,
+            now.AddMinutes(_profile().Settings.StagingExpiryMinutes), StagingState.Staged);
+        lock (_gate)
+        {
+            var e = Get(transactionId);
+            if (e.Tx.Revision != cur.Revision) throw new StagingException("state", "The staging changed while it was being edited. Reload and try again.");
             e.Grant = null; // any edit voids existing grants
-            e.Tx = Build(transactionId, rev, e.Tx.Origin, cmd, e.Tx.ContextSnapshotId, e.Tx.CreatedAt, now,
-                now.AddMinutes(_profile().Settings.StagingExpiryMinutes), StagingState.Staged);
-            e.Sensitive = IsSensitive(cmd.Text);
+            e.Tx = built;
+            e.Sensitive = IsSensitive(cmd);
+            if (_runArm?.TransactionId == transactionId) _runArm = null;
         }
         Persist(transactionId);
         Notify(transactionId);
@@ -134,8 +144,8 @@ public sealed class StagingService : IStagingService
         DateTimeOffset created, DateTimeOffset updated, DateTimeOffset expires, StagingState state)
     {
         var notes = CommandClassifier.Notes(cmd.Text).ToList();
-        var findings = _privacy.Classify(cmd.Text, false, PrivacyRouter.LocalDestination);
-        if (findings.Findings.Count > 0) notes.Add($"Secret-like content detected ({findings.Findings.Count} finding(s)); values are never shown outside this review.");
+        var findings = _privacy.Classify(cmd.Text, OwnerConfidential(cmd), PrivacyRouter.LocalDestination);
+        if (findings.Sensitivity == Sensitivity.Secret) notes.Add($"Secret-like content detected ({findings.Findings.Count} finding(s)); values are never shown outside this review.");
         return new StagingTransaction(id, rev, origin, cmd, Fingerprint.Compute(cmd, rev), state, ComputeBlockers(cmd, ctxId, findings), notes, ctxId, created, updated, expires);
     }
 
@@ -145,7 +155,12 @@ public sealed class StagingService : IStagingService
         var profile = _profile();
         if (string.IsNullOrWhiteSpace(cmd.Text)) blockers.Add(new("empty-command", "The command is empty."));
         if (string.IsNullOrWhiteSpace(cmd.WorkingDirectory)) blockers.Add(new("unknown-directory", "Choose a working directory before Run."));
-        else if (!Directory.Exists(cmd.WorkingDirectory)) blockers.Add(new("unknown-directory", "The working directory does not exist."));
+        else
+        {
+            var exists = ProbeDirectory(cmd.WorkingDirectory!);
+            if (exists is null) blockers.Add(new("unknown-directory", "The working directory is unavailable (offline or too slow to check)."));
+            else if (exists == false) blockers.Add(new("unknown-directory", "The working directory does not exist."));
+        }
 
         var norm = ShellResolver.Normalize(cmd.Shell);
         if (norm is null) blockers.Add(new("unknown-shell", $"Shell '{cmd.Shell}' is not recognized."));
@@ -170,10 +185,67 @@ public sealed class StagingService : IStagingService
         return blockers;
     }
 
-    private bool IsSensitive(string text)
+    /// <summary>Bounded existence check: null means the path could not be checked within a second (offline UNC or mapped drive).</summary>
+    private static bool? ProbeDirectory(string path)
     {
-        var d = _privacy.Classify(text, false, PrivacyRouter.LocalDestination);
-        return d.Sensitivity is Sensitivity.Secret or Sensitivity.Confidential;
+        try
+        {
+            var t = Task.Run(() => Directory.Exists(path));
+            return t.Wait(TimeSpan.FromSeconds(1)) ? t.Result : null;
+        }
+        catch (Exception) { return false; }
+    }
+
+    /// <summary>Owner-marked confidential: the command's project is listed, or its directory lies under a listed project's root.</summary>
+    private bool OwnerConfidential(StagedCommand cmd)
+    {
+        var profile = _profile();
+        var ids = profile.Privacy.ConfidentialProjectIds;
+        if (ids is null || ids.Count == 0) return false;
+        if (cmd.ProjectId is not null && ids.Contains(cmd.ProjectId, StringComparer.OrdinalIgnoreCase)) return true;
+        if (string.IsNullOrWhiteSpace(cmd.WorkingDirectory)) return false;
+        foreach (var id in ids)
+            if (profile.FindProject(id) is { RootPath: { Length: > 0 } root } && ProjectResolver.IsUnder(root, cmd.WorkingDirectory!)) return true;
+        return false;
+    }
+
+    private bool IsSensitive(StagedCommand cmd)
+    {
+        var d = _privacy.Classify(cmd.Text, OwnerConfidential(cmd), PrivacyRouter.LocalDestination);
+        return d.Sensitivity is Sensitivity.Secret or Sensitivity.Confidential or Sensitivity.Uncertain;
+    }
+
+    private void EvictOld()
+    {
+        // Keep memory bounded: only the 50 most recent entries stay (the on-disk history keeps the rest).
+        if (_entries.Count <= 100) return;
+        foreach (var k in _entries.OrderByDescending(kv => kv.Value.Tx.CreatedAt).Skip(60).Where(kv => kv.Value.Tx.State != StagingState.Running).Select(kv => kv.Key).ToList())
+            _entries.Remove(k);
+    }
+
+    // ---------- central run arming (hardware sources need two presses; enforced in the MasterShell run path) ----------
+
+    public static readonly TimeSpan RunArmWindow = TimeSpan.FromSeconds(4);
+    private sealed record RunArm(string TransactionId, string Fingerprint, DateTimeOffset Expires);
+    private RunArm? _runArm;
+
+    public void ArmRun(string transactionId)
+    {
+        lock (_gate)
+            _runArm = _entries.TryGetValue(transactionId, out var e) ? new RunArm(transactionId, e.Tx.Fingerprint, _time.GetUtcNow() + RunArmWindow) : null;
+    }
+
+    public void DisarmRun() { lock (_gate) _runArm = null; }
+
+    /// <summary>True once, only for the armed transaction at its current fingerprint inside the window. Always clears the arm.</summary>
+    public bool ConsumeRunArm(string transactionId)
+    {
+        lock (_gate)
+        {
+            var a = _runArm; _runArm = null;
+            return a is not null && a.TransactionId == transactionId && a.Expires > _time.GetUtcNow()
+                && _entries.TryGetValue(transactionId, out var e) && e.Tx.Fingerprint == a.Fingerprint;
+        }
     }
 
     // ---------- approval / run ----------
@@ -182,6 +254,7 @@ public sealed class StagingService : IStagingService
     {
         if (!AllowedGrantVia.Contains(grantedVia)) throw new StagingException("via", $"'{grantedVia}' cannot grant approval for a staged command.");
         ApprovalGrant grant;
+        var pre = PreProbe(transactionId);
         lock (_gate)
         {
             var e = Get(transactionId);
@@ -191,7 +264,7 @@ public sealed class StagingService : IStagingService
             if (tx.State != StagingState.Staged && tx.State != StagingState.Approved) throw new StagingException("state", $"A {tx.State} transaction cannot be approved.");
             if (!string.Equals(tx.Fingerprint, fingerprint, StringComparison.OrdinalIgnoreCase)) throw new StagingException("fingerprint-mismatch", "The command changed since it was reviewed.");
             if (tx.Blockers.Count > 0) throw new StagingException("blocked", "Resolve the blockers first: " + string.Join("; ", tx.Blockers.Select(b => b.Code)));
-            RecheckBlockersLocked(e);
+            RecheckBlockersLocked(e, pre);
             if (e.Tx.Blockers.Count > 0) throw new StagingException("blocked", "Resolve the blockers first: " + string.Join("; ", e.Tx.Blockers.Select(b => b.Code)));
             grant = new ApprovalGrant(transactionId, tx.Fingerprint, grantedVia, _time.GetUtcNow(), tx.ExpiresAt);
             e.Grant = grant;
@@ -216,7 +289,8 @@ public sealed class StagingService : IStagingService
     public async Task<ResultCapture> RunAsync(ExecutionRequest request, CancellationToken cancellationToken)
     {
         var id = request.TransactionId;
-        StagedCommand cmd; int rev; string shellExe; bool sensitiveCmd; string fingerprint; CancellationTokenSource cts;
+        var pre = PreProbe(id);
+        StagedCommand cmd; int rev; string shellExe; bool sensitiveCmd; string fingerprint; CancellationTokenSource cts; bool ownerConf;
         lock (_gate)
         {
             var e = Get(id);
@@ -228,46 +302,77 @@ public sealed class StagingService : IStagingService
             if (request.Grant.TransactionId != id || request.Grant.Fingerprint != tx.Fingerprint || g.Fingerprint != tx.Fingerprint || g.GrantedAt != request.Grant.GrantedAt)
                 throw new StagingException("fingerprint-mismatch", "The approval does not match the current command.");
             if (g.ExpiresAt <= _time.GetUtcNow()) throw new StagingException("expired", "The approval expired.");
-            RecheckBlockersLocked(e);
+            RecheckBlockersLocked(e, pre);
             if (e.Tx.Blockers.Count > 0) throw new StagingException("blocked", "Blocked: " + string.Join("; ", e.Tx.Blockers.Select(b => b.Code)));
             tx = e.Tx;
             e.Grant = null; // single use
             e.Tx = tx with { State = StagingState.Running, UpdatedAt = _time.GetUtcNow() };
-            cmd = tx.Command; rev = tx.Revision; fingerprint = tx.Fingerprint; sensitiveCmd = e.Sensitive;
+            cmd = tx.Command; rev = tx.Revision; fingerprint = tx.Fingerprint; sensitiveCmd = e.Sensitive; ownerConf = OwnerConfidential(cmd);
             shellExe = _findShell(ShellResolver.Normalize(cmd.Shell)!)!;
             cts = e.RunCts = new CancellationTokenSource();
         }
         Notify(id);
 
         ProcessOutcome outcome;
+        string? tempScript = null;
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, cancellationToken);
-            var spec = BuildSpec(shellExe, ShellResolver.Normalize(cmd.Shell)!, cmd, id, rev, request.Timeout);
+            var spec = BuildSpec(shellExe, ShellResolver.Normalize(cmd.Shell)!, cmd, id, rev, request.Timeout, out tempScript);
             outcome = await _runner.RunAsync(spec, linked.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             outcome = new ProcessOutcome(null, false, false, "", ex.Message, 0, false, TimeSpan.Zero, ex.Message);
         }
+        finally
+        {
+            // The script file is our own transient copy of the approved text: it exists only while the process runs.
+            if (tempScript is not null) { try { File.Delete(tempScript); } catch (Exception) { } }
+        }
 
         var finished = _time.GetUtcNow();
-        var decision = _privacy.Classify(outcome.Stdout + "\n" + outcome.Stderr, false, PrivacyRouter.LocalDestination);
-        var sensitive = sensitiveCmd || decision.Sensitivity is Sensitivity.Secret or Sensitivity.Confidential;
-        string Prep(string s) => sensitive ? _privacy.RedactForStorage(s) : s;
-        var stdoutAll = Prep(outcome.Stdout);
-        var stderrAll = Prep(outcome.Stderr + (outcome.StartError is not null && outcome.Stderr.Length == 0 ? "[start failed] " + outcome.StartError : ""));
-        var max = Math.Max(1024, request.MaxOutputBytes);
-        var stdoutPrev = TruncateUtf8(stdoutAll, max, out var t1);
-        var stderrPrev = TruncateUtf8(stderrAll, max, out var t2);
-        var truncated = t1 || t2 || outcome.CaptureTruncated;
+        ResultCapture result;
+        string fullText;
+        var sensitive = sensitiveCmd;
+        var withErrors = false;
+        try
+        {
+            var decision = _privacy.Classify(outcome.Stdout + "\n" + outcome.Stderr, false, PrivacyRouter.LocalDestination);
+            sensitive = sensitiveCmd || decision.Sensitivity is Sensitivity.Secret or Sensitivity.Confidential or Sensitivity.Uncertain;
+            string Prep(string x) => sensitive ? _privacy.RedactForStorage(x, ownerConf) : x;
+            var stdoutAll = Prep(outcome.Stdout);
+            var stderrAll = Prep(outcome.Stderr + (outcome.StartError is not null && outcome.Stderr.Length == 0 ? "[start failed] " + outcome.StartError : ""));
+            var max = Math.Max(1024, request.MaxOutputBytes);
+            var stdoutPrev = TruncateUtf8(stdoutAll, max, out var t1);
+            var stderrPrev = TruncateUtf8(stderrAll, max, out var t2);
+            var truncated = t1 || t2 || outcome.CaptureTruncated;
+            // What the Dashboard serves and what Copy puts on the clipboard stays bounded; the full capture lives in the history file only.
+            fullText = stdoutPrev + (stderrPrev.Length > 0 ? "\n" + stderrPrev : "");
+            withErrors = outcome.ExitCode == 0 && !outcome.TimedOut && !outcome.Cancelled && stderrAll.Trim().Length > 0 && cmd.Shell != Shells.Cmd;
 
-        Directory.CreateDirectory(_root.History);
-        var fullPath = Path.Combine(_root.History, $"{id}-r{rev}.output.txt");
-        var full = $"# exit={(outcome.ExitCode?.ToString() ?? "none")} timedOut={outcome.TimedOut} cancelled={outcome.Cancelled} totalBytes={outcome.TotalBytes}{(sensitive ? " redacted=true" : "")}\n# stdout\n{stdoutAll}\n# stderr\n{stderrAll}\n";
-        File.WriteAllText(fullPath, full, new UTF8Encoding(false));
+            string? fullPath = null;
+            try
+            {
+                Directory.CreateDirectory(_root.History);
+                var path = Path.Combine(_root.History, $"{id}-r{rev}.output.txt");
+                var full = $"# exit={(outcome.ExitCode?.ToString() ?? "none")} timedOut={outcome.TimedOut} cancelled={outcome.Cancelled} totalBytes={outcome.TotalBytes}{(sensitive ? " redacted=true" : "")}\n# stdout\n{stdoutAll}\n# stderr\n{stderrAll}\n";
+                File.WriteAllText(path, full, new UTF8Encoding(false));
+                fullPath = path;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _diag.Record(DiagnosticLevel.Warning, "staging", "staging.output-not-saved", "The full output file could not be written: " + ex.GetType().Name);
+            }
+            result = new ResultCapture(id, outcome.ExitCode, outcome.TimedOut, outcome.Cancelled, stdoutPrev, stderrPrev, truncated, outcome.TotalBytes, outcome.Duration, finished, fullPath);
+        }
+        catch (Exception ex)
+        {
+            // Post-processing must never leave the transaction Running.
+            fullText = "";
+            result = new ResultCapture(id, outcome.ExitCode, outcome.TimedOut, outcome.Cancelled, "", "[output could not be processed: " + ex.GetType().Name + "]", true, outcome.TotalBytes, outcome.Duration, finished, null);
+        }
 
-        var result = new ResultCapture(id, outcome.ExitCode, outcome.TimedOut, outcome.Cancelled, stdoutPrev, stderrPrev, truncated, outcome.TotalBytes, outcome.Duration, finished, fullPath);
         lock (_gate)
         {
             var e = Get(id);
@@ -275,9 +380,11 @@ public sealed class StagingService : IStagingService
                 : outcome.StartError is not null || outcome.TimedOut || outcome.ExitCode != 0 ? StagingState.Failed
                 : StagingState.Succeeded;
             e.Result = result;
-            e.FullOutputText = stdoutAll + (stderrAll.Length > 0 ? "\n" + stderrAll : "");
+            e.FullOutputText = fullText;
             e.RunCts = null;
-            e.Tx = e.Tx with { State = state, UpdatedAt = finished };
+            var notes = e.Tx.ClassificationNotes;
+            if (withErrors) notes = notes.Append("Succeeded with errors: the script reported errors on stderr but its final status was success. Review the output.").ToList();
+            e.Tx = e.Tx with { State = state, UpdatedAt = finished, ClassificationNotes = notes };
         }
         cts.Dispose();
         try
@@ -285,36 +392,56 @@ public sealed class StagingService : IStagingService
             _history.Append(new
             {
                 kind = "execution", at = finished, transactionId = id, revision = rev, projectId = cmd.ProjectId, shell = cmd.Shell,
-                commandPreview = _privacy.RedactForStorage(cmd.Text.Length > 160 ? cmd.Text[..160] + "…" : cmd.Text),
-                exitCode = outcome.ExitCode, outcome.TimedOut, outcome.Cancelled, truncated, totalBytes = outcome.TotalBytes,
-                durationMs = (long)outcome.Duration.TotalMilliseconds, fullOutputPath = fullPath, redacted = sensitive, fingerprint,
+                commandPreview = _privacy.RedactForStorage(cmd.Text.Length > 160 ? cmd.Text[..160] + "…" : cmd.Text, ownerConf),
+                exitCode = outcome.ExitCode, outcome.TimedOut, outcome.Cancelled, truncated = result.Truncated, totalBytes = outcome.TotalBytes,
+                durationMs = (long)outcome.Duration.TotalMilliseconds, fullOutputPath = result.FullOutputPath, redacted = sensitive, fingerprint,
             });
         }
-        catch (IOException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         Persist(id);
         Notify(id);
         return result;
     }
 
-    private ProcessSpec BuildSpec(string exe, string shell, StagedCommand cmd, string id, int rev, TimeSpan timeout)
+    /// <summary>Marker the run epilogue uses; documented so tests can assert it.</summary>
+    internal const string PowerShellEpilogue =
+        "\r\n$__lcjOk = $?; $__lcjEc = $LASTEXITCODE\r\nif (-not $__lcjOk) { if ($__lcjEc) { exit $__lcjEc } else { exit 1 } } elseif ($__lcjEc) { exit $__lcjEc }\r\n";
+
+    private ProcessSpec BuildSpec(string exe, string shell, StagedCommand cmd, string id, int rev, TimeSpan timeout, out string scriptPath)
     {
         Directory.CreateDirectory(_root.Staging);
         if (shell == Shells.Cmd)
         {
             var path = Path.Combine(_root.Staging, $"{id}-r{rev}.cmd");
-            File.WriteAllText(path, cmd.Text, new UTF8Encoding(false));
-            return new ProcessSpec(exe, new[] { "/d", "/q", "/c", path }, cmd.WorkingDirectory, null, timeout);
+            if (path.IndexOfAny(new[] { '&', '|', '<', '>', '^', '%', '!', '(', ')', '"' }) >= 0)
+                throw new StagingException("unsafe-path", "The data folder path contains characters cmd cannot run safely. Use a data root without & | < > ^ % ! ( ) or quotes.");
+            // Non-ASCII text must run as approved: write UTF-8 and switch the batch code page to match.
+            File.WriteAllText(path, "@chcp 65001>nul\r\n" + cmd.Text.Replace("\r\n", "\n").Replace("\n", "\r\n"), new UTF8Encoding(false));
+            scriptPath = path;
+            return new ProcessSpec(exe, Array.Empty<string>(), cmd.WorkingDirectory, null, timeout) { RawArguments = $"/d /s /q /c \"\"{path}\"\"" };
         }
-        // A script file keeps multi-line commands exact; the staged text is written verbatim after a one-line encoding prelude.
+        // A script file keeps multi-line commands exact. An epilogue turns the final status into the process exit code:
+        // a failing native command or a failed last statement no longer reports success.
         var script = Path.Combine(_root.Staging, $"{id}-r{rev}.ps1");
         const string prelude = "$OutputEncoding=[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)\r\n";
-        File.WriteAllText(script, prelude + cmd.Text.Replace("\r\n", "\n").Replace("\n", "\r\n"), new UTF8Encoding(true));
+        File.WriteAllText(script, prelude + cmd.Text.Replace("\r\n", "\n").Replace("\n", "\r\n") + PowerShellEpilogue, new UTF8Encoding(true));
+        scriptPath = script;
         return new ProcessSpec(exe, new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script }, cmd.WorkingDirectory, null, timeout);
     }
 
-    private void RecheckBlockersLocked(Entry e)
+    /// <summary>Blockers computed before taking the lock (filesystem probes), tagged with the fingerprint they were computed for.</summary>
+    private (string Fingerprint, List<Blocker> Blockers)? PreProbe(string id)
     {
-        var d = _privacy.Classify(e.Tx.Command.Text, false, PrivacyRouter.LocalDestination);
+        StagingTransaction tx;
+        lock (_gate) { if (!_entries.TryGetValue(id, out var e)) return null; tx = e.Tx; }
+        var d = _privacy.Classify(tx.Command.Text, OwnerConfidential(tx.Command), PrivacyRouter.LocalDestination);
+        return (tx.Fingerprint, ComputeBlockers(tx.Command, tx.ContextSnapshotId, d));
+    }
+
+    private void RecheckBlockersLocked(Entry e, (string Fingerprint, List<Blocker> Blockers)? pre = null)
+    {
+        if (pre is { } p && p.Fingerprint == e.Tx.Fingerprint) { e.Tx = e.Tx with { Blockers = p.Blockers }; return; }
+        var d = _privacy.Classify(e.Tx.Command.Text, OwnerConfidential(e.Tx.Command), PrivacyRouter.LocalDestination);
         e.Tx = e.Tx with { Blockers = ComputeBlockers(e.Tx.Command, e.Tx.ContextSnapshotId, d) };
     }
 
@@ -356,6 +483,23 @@ public sealed class StagingService : IStagingService
             foreach (var e in _entries.Values) Refresh(e);
             return _entries.Values.Select(e => e.Tx).OrderByDescending(t => t.UpdatedAt).Take(50).ToList();
         }
+    }
+
+    /// <summary>Cancels every running command (host shutdown) so no child process is orphaned.</summary>
+    public void CancelAll()
+    {
+        List<CancellationTokenSource> running;
+        lock (_gate) running = _entries.Values.Where(e => e.Tx.State == StagingState.Running && e.RunCts is not null).Select(e => e.RunCts!).ToList();
+        foreach (var c in running) { try { c.Cancel(); } catch (ObjectDisposedException) { } }
+    }
+
+    /// <summary>Number of commands currently running.</summary>
+    public int RunningCount { get { lock (_gate) return _entries.Values.Count(e => e.Tx.State == StagingState.Running); } }
+
+    /// <summary>Newest transaction that already has a result (Copy/Return pick this; never a staged item).</summary>
+    public StagingTransaction? LatestWithResult()
+    {
+        lock (_gate) return _entries.Values.Where(e => e.Result is not null).OrderByDescending(e => e.Result!.FinishedAt).Select(e => e.Tx).FirstOrDefault();
     }
 
     public StagingTransaction? Latest() => List().FirstOrDefault(t => t.State is StagingState.Staged or StagingState.Approved) ?? List().FirstOrDefault();
@@ -456,7 +600,7 @@ public sealed class StagingService : IStagingService
         {
             StagingTransaction tx; ResultCapture? result; bool sensitive;
             lock (_gate) { var e = _entries[id]; tx = e.Tx; result = e.Result; sensitive = e.Sensitive; }
-            var stored = sensitive ? tx with { Command = tx.Command with { Text = _privacy.RedactForStorage(tx.Command.Text) } } : tx;
+            var stored = sensitive ? tx with { Command = tx.Command with { Text = _privacy.RedactForStorage(tx.Command.Text, OwnerConfidential(tx.Command)) } } : tx;
             Directory.CreateDirectory(_root.Staging);
             LogiJson.WriteAllTextAtomic(Path.Combine(_root.Staging, id + ".json"), JsonSerializer.Serialize(new { transaction = stored, result, sensitive }, LogiJson.Indented));
         }

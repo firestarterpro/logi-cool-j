@@ -58,7 +58,7 @@ public sealed class ActionInvoker : IActionInvoker
 
         // Built-ins work without library entries so a bare profile still has MasterShell.
         if (action is null && recipe is null && binding is null && _builtins.TryGet(request.ActionId, out var direct))
-            return await direct(request, args, ct).ConfigureAwait(false);
+            return await SafeAsync(request, () => direct(request, args, ct)).ConfigureAwait(false);
         if (action is null && recipe is null)
             return Fail(request, InvocationOutcome.Unavailable, $"Action '{request.ActionId}' is not in the library.");
 
@@ -72,11 +72,12 @@ public sealed class ActionInvoker : IActionInvoker
 
         if (binding is null && recipe is not null) binding = new ActionBinding(recipe.Id, BindingKinds.Recipe, new Dictionary<string, string> { ["recipeId"] = recipe.Id });
         if (binding is null && _builtins.TryGet(request.ActionId, out var implicitBuiltin))
-            return await implicitBuiltin(request, args, ct).ConfigureAwait(false);
+            return await SafeAsync(request, () => implicitBuiltin(request, args, ct)).ConfigureAwait(false);
         if (binding is null) return Fail(request, InvocationOutcome.Unavailable, "No binding is configured for this action.");
 
         // Consequential bindings need the Dashboard's deliberate confirmation (an AI guess, a chord or a replayed button grants nothing).
-        var needsConfirm = binding.Kind is BindingKinds.Launch or BindingKinds.Url or BindingKinds.Provider
+        // Recipes are gated like every other consequential kind (built-ins carry their own grant and arming gates).
+        var needsConfirm = binding.Kind is BindingKinds.Launch or BindingKinds.Url or BindingKinds.Provider or BindingKinds.Recipe
             && (risk != Risks.Read || confirmation is Confirmations.Approve or Confirmations.TypedConfirmation);
         if (needsConfirm && !(request.Source == InvocationSource.Dashboard && args.TryGetValue("confirmed", out var c) && c == "true"))
             return Fail(request, InvocationOutcome.NeedsReview, $"Review required: {risk} action with {confirmation} confirmation. Confirm it in the Dashboard.");
@@ -113,8 +114,9 @@ public sealed class ActionInvoker : IActionInvoker
                 {
                     if (risk != Risks.Read) return Fail(request, InvocationOutcome.Blocked, "Only risk 'read' routines can run immediately.");
                     if (!binding.Parameters.TryGetValue("routineId", out var rid)) return Fail(request, InvocationOutcome.Failed, "No routine configured.");
-                    var rp = args.Where(kv => kv.Key != "confirmed").ToDictionary(kv => kv.Key, kv => kv.Value);
-                    foreach (var kv in binding.Parameters) if (kv.Key != "routineId" && !rp.ContainsKey(kv.Key)) rp[kv.Key] = kv.Value;
+                    // Binding-fixed parameters are authoritative: a caller can only supply what the binding does not fix.
+                    var rp = args.Where(kv => kv.Key != "confirmed" && !binding.Parameters.ContainsKey(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+                    foreach (var kv in binding.Parameters) if (kv.Key != "routineId") rp[kv.Key] = kv.Value;
                     var r = await _routines.RunRoutineAsync(rid, rp, ct).ConfigureAwait(false);
                     var ok = r.ExitCode == 0 && !r.TimedOut && !r.Cancelled;
                     return new InvocationResult(request.ActionId, ok ? InvocationOutcome.Done : InvocationOutcome.Failed,
@@ -151,9 +153,16 @@ public sealed class ActionInvoker : IActionInvoker
 
     private static Dictionary<string, string> Merge(IReadOnlyDictionary<string, string> a, IReadOnlyDictionary<string, string> b)
     {
-        var d = new Dictionary<string, string>(a);
-        foreach (var kv in b) d[kv.Key] = kv.Value;
+        // The binding's own parameters win over caller arguments (callers fill only what the binding leaves open).
+        var d = new Dictionary<string, string>(b.Where(kv => kv.Key != "confirmed"));
+        foreach (var kv in a) d[kv.Key] = kv.Value;
         return d;
+    }
+
+    private async Task<InvocationResult> SafeAsync(InvocationRequest request, Func<Task<InvocationResult>> call)
+    {
+        try { return await call().ConfigureAwait(false); }
+        catch (IOException ex) { _diag.Record(DiagnosticLevel.Warning, "actions", "action.failed", $"{request.ActionId}: {ex.Message}"); return Fail(request, InvocationOutcome.Failed, ex.Message); }
     }
 
     private static InvocationResult Fail(InvocationRequest r, InvocationOutcome o, string message) => new(r.ActionId, o, message, null, null);

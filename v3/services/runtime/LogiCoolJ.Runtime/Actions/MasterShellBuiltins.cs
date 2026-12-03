@@ -40,6 +40,7 @@ public sealed class MasterShellBuiltins
         var explicitProject = p.GetValueOrDefault("projectId");
         var snap = await _context.CaptureAsync(new ContextCaptureOptions(true, false, explicitProject), ct).ConfigureAwait(false);
         var text = snap.Clipboard?.Text;
+        if (snap.Clipboard?.Busy == true) return R(req, InvocationOutcome.Failed, "The clipboard is busy (another app is using it). Try again in a moment.");
         if (string.IsNullOrWhiteSpace(text)) return R(req, InvocationOutcome.Failed, "The clipboard has no text to stage.");
 
         var profile = _profile();
@@ -56,9 +57,17 @@ public sealed class MasterShellBuiltins
 
     public async Task<InvocationResult> RunAsync(InvocationRequest req, IReadOnlyDictionary<string, string> p, CancellationToken ct)
     {
-        var id = p.GetValueOrDefault("transactionId") ?? _staging.Latest()?.TransactionId;
-        if (id is null) return R(req, InvocationOutcome.Failed, "Nothing is staged.");
+        // The arming and explicit-transaction rules live here, in the one run path every source goes through.
+        if (req.Source is InvocationSource.Recipe or InvocationSource.Routine)
+            return R(req, InvocationOutcome.Blocked, "A recipe or routine can never run a staged command; run it from the Dashboard or arm it on the keypad.");
+        var id = p.GetValueOrDefault("transactionId");
+        if (string.IsNullOrWhiteSpace(id)) return R(req, InvocationOutcome.Failed, "Select a staged item first; Run needs an explicit transaction.");
         if (!_staging.HasCurrentGrant(id)) return R(req, InvocationOutcome.NeedsReview, "No current approval for this exact command. Review and approve it first.", id);
+        if (req.Source is InvocationSource.Keypad or InvocationSource.Dialpad && !_staging.ConsumeRunArm(id))
+        {
+            _staging.ArmRun(id);
+            return R(req, InvocationOutcome.NeedsReview, "Armed. Press again within a few seconds to run it.", id);
+        }
         var tx = (await _staging.GetAsync(id, ct).ConfigureAwait(false))!;
         var grant = _staging.GetGrant(id)!;
         var s = _profile().Settings;
@@ -77,7 +86,8 @@ public sealed class MasterShellBuiltins
 
     public Task<InvocationResult> CopyResultAsync(InvocationRequest req, IReadOnlyDictionary<string, string> p, CancellationToken ct)
     {
-        var id = p.GetValueOrDefault("transactionId") ?? _staging.Latest()?.TransactionId;
+        // Copy prefers the newest transaction that actually has a result, never a merely staged one.
+        var id = p.GetValueOrDefault("transactionId") ?? _staging.LatestWithResult()?.TransactionId;
         var text = id is null ? null : _staging.GetResultText(id);
         if (text is null) return Task.FromResult(R(req, InvocationOutcome.Failed, "There is no result to copy yet.", id));
         _clipboard.SetText(text);
@@ -89,9 +99,9 @@ public sealed class MasterShellBuiltins
         // Focus changes only on a deliberate owner action: Dashboard or hardware, never a recipe or routine.
         if (req.Source is InvocationSource.Recipe or InvocationSource.Routine)
             return R(req, InvocationOutcome.Blocked, "Return to source needs a deliberate owner action.");
-        var id = p.GetValueOrDefault("transactionId") ?? _staging.Latest()?.TransactionId;
+        var id = p.GetValueOrDefault("transactionId");
         var tx = id is null ? null : await _staging.GetAsync(id, ct).ConfigureAwait(false);
-        if (tx is null) return R(req, InvocationOutcome.Failed, "Nothing to return.");
+        if (tx is null) return R(req, InvocationOutcome.Failed, "Select an item to return to.");
         var target = tx.Command.ReturnTarget;
         if (await _context.VerifyReturnTargetAsync(target, ct).ConfigureAwait(false) && await _context.ActivateAsync(target, ct).ConfigureAwait(false))
             return R(req, InvocationOutcome.Done, $"Returned to {target.Window!.ProcessName}.", id);
@@ -103,8 +113,8 @@ public sealed class MasterShellBuiltins
 
     public async Task<InvocationResult> OpenTerminalAsync(InvocationRequest req, IReadOnlyDictionary<string, string> p, CancellationToken ct)
     {
-        var id = p.GetValueOrDefault("transactionId") ?? _staging.Latest()?.TransactionId;
-        if (id is null) return R(req, InvocationOutcome.Failed, "Nothing is staged.");
+        var id = p.GetValueOrDefault("transactionId");
+        if (id is null) return R(req, InvocationOutcome.Failed, "Select a staged item first.");
         try
         {
             await _staging.OpenInTerminalAsync(id, ct).ConfigureAwait(false);
@@ -118,8 +128,8 @@ public sealed class MasterShellBuiltins
 
     public async Task<InvocationResult> CancelAsync(InvocationRequest req, IReadOnlyDictionary<string, string> p, CancellationToken ct)
     {
-        var id = p.GetValueOrDefault("transactionId") ?? _staging.Latest()?.TransactionId;
-        if (id is null) return R(req, InvocationOutcome.Failed, "Nothing to cancel.");
+        var id = p.GetValueOrDefault("transactionId");
+        if (id is null) return R(req, InvocationOutcome.Failed, "Select an item to cancel.");
         try { await _staging.CancelAsync(id, ct).ConfigureAwait(false); }
         catch (StagingException ex) { return R(req, InvocationOutcome.Failed, ex.Message, id); }
         return R(req, InvocationOutcome.Done, "Cancelled.", id);

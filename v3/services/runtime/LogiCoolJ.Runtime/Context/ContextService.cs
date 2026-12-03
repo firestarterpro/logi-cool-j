@@ -35,12 +35,13 @@ public sealed class ContextService : IContextService
         ClipboardSnapshot? clip = null;
         if (options.IncludeClipboard)
         {
-            var text = _clipboard.GetText();
+            string? text = null; var busy = false;
+            try { text = _clipboard.GetText(); } catch (ClipboardBusyException) { busy = true; }
             var owner = _clipboard.OwnerHwnd() is { } h ? _windows.Get(h) : null;
             clip = new ClipboardSnapshot(
                 Guid.NewGuid().ToString("N")[..12], text,
                 text is null ? "" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant(),
-                text?.Length ?? 0, _clipboard.GetFormats(), now, owner);
+                text?.Length ?? 0, busy ? Array.Empty<string>() : _clipboard.GetFormats(), now, owner) { Busy = busy };
         }
 
         var project = _projects.Resolve(source, null, options.ExplicitProjectId);
@@ -58,7 +59,7 @@ public sealed class ContextService : IContextService
     public Task<bool> VerifyReturnTargetAsync(ReturnTarget target, CancellationToken cancellationToken)
     {
         if (target.Window is null || target.Confidence < Confidence.Verified) return Task.FromResult(false);
-        return Task.FromResult(_windows.IsAlive(target.Window.Hwnd, target.Window.ProcessId));
+        return Task.FromResult(_windows.IsAlive(target.Window.Hwnd, target.Window.ProcessId, target.Window.ProcessStartTicks));
     }
 
     public async Task<bool> ActivateAsync(ReturnTarget target, CancellationToken cancellationToken)

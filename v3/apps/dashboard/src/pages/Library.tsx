@@ -42,9 +42,18 @@ export function LibraryPage(_: PageProps) {
   }
 
   async function run(id: string, risk: string, confirmation: string) {
-    if ((risk !== 'read' || confirmation === 'approve' || confirmation === 'typed confirmation') && !confirm(`${id} is risk "${risk}" (${confirmation}). Run it now?`)) return;
     try {
-      const r = await api.post<{ result: { outcome: string; message: string } }>('/invoke', { actionId: id, arguments: {} });
+      // The server issues a one-time nonce for the review step; consequential actions run only with it (typed ones also need the phrase).
+      const rv = await api.post<{ required: boolean; typed: boolean; nonce: string | null; phrase: string | null }>('/actions/review', { actionId: id });
+      let typedPhrase: string | undefined;
+      if (rv.required) {
+        if (rv.typed) {
+          const t = prompt(`${id} is risk "${risk}" and needs typed confirmation. Type ${rv.phrase} to run it now.`);
+          if (t == null) return;
+          typedPhrase = t;
+        } else if (!confirm(`${id} is risk "${risk}" (${confirmation}). Run it now?`)) return;
+      }
+      const r = await api.post<{ result: { outcome: string; message: string } }>('/invoke', { actionId: id, arguments: {}, confirmationNonce: rv.nonce, typedPhrase });
       toast.show(`${r.result.outcome}: ${r.result.message}`, r.result.outcome === 'done' ? 'ok' : 'info');
     } catch (e) { toast.show((e as Error).message, 'bad'); }
   }

@@ -8,7 +8,15 @@ namespace LogiCoolJ.Host.Api;
 // Wire types for the loopback Dashboard API. camelCase JSON, enums as camelCase strings. The TypeScript mirror is
 // v3/packages/ui/src/api-types.ts. Keep the two in step.
 
-public sealed record InvokeBody(string ActionId, Dictionary<string, string>? Arguments);
+public sealed record InvokeBody(string ActionId, Dictionary<string, string>? Arguments)
+{
+    /// <summary>From POST /api/actions/review: proves the owner saw the review step for this action.</summary>
+    public string? ConfirmationNonce { get; init; }
+    /// <summary>For typed confirmation: the owner types the action id.</summary>
+    public string? TypedPhrase { get; init; }
+}
+public sealed record ReviewBody(string ActionId);
+public sealed record ReviewDto(string ActionId, bool Required, bool Typed, string? Nonce, string? Phrase, string Risk, string Confirmation);
 public sealed record CaptureBody(string? ProjectId, string? WorkingDirectory, string? Shell);
 public sealed record StageBody(string Text, string? WorkingDirectory, string? ProjectId, string? Shell, long? ReturnHwnd);
 public sealed record EditBody(string Text, string? WorkingDirectory, string? ProjectId, string? Shell, long? ReturnHwnd, bool? KeepReturnTarget);
@@ -26,7 +34,11 @@ public sealed record ProfileStateDto(int Errors, int Warnings, DateTimeOffset Lo
 public sealed record StateDto(
     string Version, string HardwareMode, IReadOnlyList<string> LogitechProcesses, bool CanTakeOver, string DataRoot, bool Offline, string NetworkPolicy,
     IReadOnlyList<DeviceDto> Devices, IReadOnlyList<ProviderDto> Providers, PrivacyStateDto Privacy,
-    CountsDto Counts, ProfileStateDto Profile, int StagingActive, int StagingNeedsReview, string HardwareView, IReadOnlyList<string> ViewStack);
+    CountsDto Counts, ProfileStateDto Profile, int StagingActive, int StagingNeedsReview, string HardwareView, IReadOnlyList<string> ViewStack)
+{
+    public LogiCoolJ.Runtime.Diagnostics.DataRootInfo? DataRootInfo { get; init; }
+    public bool HardwareReleased { get; init; }
+}
 
 public sealed record LibraryDto(
     IReadOnlyList<LibraryAction> Actions, IReadOnlyList<LibraryRecipe> Recipes, IReadOnlyList<ActionBinding> Bindings,

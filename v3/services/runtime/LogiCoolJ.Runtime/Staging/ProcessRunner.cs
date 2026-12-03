@@ -8,7 +8,11 @@ public sealed record ProcessSpec(
     IReadOnlyList<string> Arguments,
     string? WorkingDirectory,
     string? StdinText,
-    TimeSpan Timeout);
+    TimeSpan Timeout)
+{
+    /// <summary>When set, used verbatim as the command line arguments (cmd.exe needs exact quoting); Arguments is ignored.</summary>
+    public string? RawArguments { get; init; }
+}
 
 public sealed record ProcessOutcome(
     int? ExitCode,
@@ -47,7 +51,8 @@ public sealed class ProcessRunner : IProcessRunner
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var a in spec.Arguments) psi.ArgumentList.Add(a);
+        if (spec.RawArguments is not null) psi.Arguments = spec.RawArguments;
+        else foreach (var a in spec.Arguments) psi.ArgumentList.Add(a);
         if (!string.IsNullOrEmpty(spec.WorkingDirectory)) psi.WorkingDirectory = spec.WorkingDirectory;
 
         using var proc = new Process { StartInfo = psi };

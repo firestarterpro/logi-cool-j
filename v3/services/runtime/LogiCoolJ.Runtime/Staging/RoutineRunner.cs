@@ -39,24 +39,44 @@ public sealed class RoutineRunner : IRoutineRunner
     {
         var profile = _profile();
         var routine = profile.FindRoutine(routineId) ?? throw new RoutineException("unknown-routine", $"Routine '{routineId}' is not on the allowlist.");
-        VerifyScriptHash(routine);
+        // Read the script bytes once, hash exactly those bytes, and run a private copy of them (never the original path).
+        var scriptBytes = ReadVerifiedBytes(routine);
         var args = BuildArguments(routine, parameters, profile);
 
         var shell = ShellResolver.Normalize(routine.Shell) ?? throw new RoutineException("unknown-shell", $"Routine shell '{routine.Shell}' is not recognized.");
         if (shell == Shells.Cmd) throw new RoutineException("unknown-shell", "Routines run in PowerShell.");
         var exe = _findShell(shell) ?? throw new RoutineException("shell-unavailable", $"{shell} is not installed.");
         var dir = routine.WorkingDirectory ?? Path.GetDirectoryName(routine.ScriptPath);
-        var argv = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", routine.ScriptPath };
+        var privateDir = Path.Combine(_root.Cache, "routine-run");
+        Directory.CreateDirectory(privateDir);
+        var copy = Path.Combine(privateDir, $"{routine.Id}-{Guid.NewGuid().ToString("N")[..8]}.ps1");
+        File.WriteAllBytes(copy, scriptBytes);
+        FileStream? hold = null;
+        try
+        {
+        // Hold a read handle that denies writers and deletion, then re-verify the bytes we are about to execute.
+        hold = new FileStream(copy, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using (var ms = new MemoryStream()) { hold.CopyTo(ms); hold.Position = 0; if (!HashMatches(ms.ToArray(), routine)) throw new RoutineException("hash-mismatch", "The private copy of the routine script changed before launch."); }
+        var argv = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", copy };
         argv.AddRange(args);
 
         var timeout = TimeSpan.FromSeconds(Math.Clamp(routine.TimeoutSeconds <= 0 ? profile.Settings.DefaultTimeoutSeconds : routine.TimeoutSeconds, 1, 3600));
-        // Re-verify immediately before launch to keep the check-to-use window small.
-        VerifyScriptHash(routine);
         var o = await _runner.RunAsync(new ProcessSpec(exe, argv, dir, null, timeout), cancellationToken).ConfigureAwait(false);
+        return Capture(routine, profile, o);
+        }
+        finally
+        {
+            hold?.Dispose();
+            try { File.Delete(copy); } catch (Exception) { }
+        }
+    }
+
+    private ResultCapture Capture(AllowlistedRoutine routine, ProfileData profile, ProcessOutcome o)
+    {
 
         var id = $"routine-{routine.Id}-{Guid.NewGuid().ToString("N")[..8]}";
         var d = _privacy.Classify(o.Stdout + "\n" + o.Stderr, false, PrivacyRouter.LocalDestination);
-        var sensitive = d.Sensitivity is Sensitivity.Secret or Sensitivity.Confidential;
+        var sensitive = d.Sensitivity is Sensitivity.Secret or Sensitivity.Confidential or Sensitivity.Uncertain;
         string Prep(string s) => sensitive ? _privacy.RedactForStorage(s) : s;
         var so = Prep(o.Stdout); var se = Prep(o.Stderr + (o.StartError is not null ? "[start failed] " + o.StartError : ""));
         var max = profile.Settings.MaxOutputBytes;
@@ -70,15 +90,29 @@ public sealed class RoutineRunner : IRoutineRunner
         return new ResultCapture(id, o.ExitCode, o.TimedOut, o.Cancelled, sp, ep, t1 || t2 || o.CaptureTruncated, o.TotalBytes, o.Duration, now, path);
     }
 
-    public static void VerifyScriptHash(AllowlistedRoutine routine)
+    private static bool HashMatches(byte[] bytes, AllowlistedRoutine routine) =>
+        string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), routine.ScriptSha256, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Reads the script once (denying writers while reading) and returns the bytes only if their SHA-256 matches the allowlist.</summary>
+    public static byte[] ReadVerifiedBytes(AllowlistedRoutine routine)
     {
         if (!Path.IsPathRooted(routine.ScriptPath)) throw new RoutineException("script-path", "Routine script path must be absolute.");
         if (!File.Exists(routine.ScriptPath)) throw new RoutineException("script-missing", "Routine script does not exist.");
-        string actual;
-        using (var fs = File.OpenRead(routine.ScriptPath)) actual = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
-        if (!string.Equals(actual, routine.ScriptSha256, StringComparison.OrdinalIgnoreCase))
+        byte[] bytes;
+        try
+        {
+            using var fs = new FileStream(routine.ScriptPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var ms = new MemoryStream();
+            fs.CopyTo(ms);
+            bytes = ms.ToArray();
+        }
+        catch (IOException ex) { throw new RoutineException("script-missing", "Routine script could not be read: " + ex.Message); }
+        if (!HashMatches(bytes, routine))
             throw new RoutineException("hash-mismatch", "Routine script changed since the owner allowlisted it (SHA-256 mismatch). Review it and update the allowlist.");
+        return bytes;
     }
+
+    public static void VerifyScriptHash(AllowlistedRoutine routine) => ReadVerifiedBytes(routine);
 
     public static IReadOnlyList<string> BuildArguments(AllowlistedRoutine routine, IReadOnlyDictionary<string, string> supplied, ProfileData profile)
     {

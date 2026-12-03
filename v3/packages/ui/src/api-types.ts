@@ -38,6 +38,8 @@ export interface AppState {
   counts: { actions: number; recipes: number; bindings: number; routines: number; projects: number; providers: number };
   profile: { errors: number; warnings: number; loadedAt: string; issues: ProfileIssue[] };
   stagingActive: number; stagingNeedsReview: number; hardwareView: string; viewStack: string[];
+  dataRootInfo?: { root: string; virtualized: boolean; packageFullName: string | null; completionInboxes: string[]; mirrorInboxes: string[]; warning: string | null };
+  hardwareReleased?: boolean;
 }
 
 export interface Evidence { projectId: string; path: string; locator: string; type: string }

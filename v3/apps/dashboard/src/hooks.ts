@@ -12,7 +12,7 @@ export function useResource<T>(path: string, eventPrefixes: string[] = []) {
   }, [path]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => onEvent((e) => {
-    if (!eventPrefixes.some((p) => e.type.startsWith(p))) return;
+    if (e.type !== 'reconnected' && !eventPrefixes.some((p) => e.type.startsWith(p))) return;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void load(), 120);
   }), [load, eventPrefixes.join('|')]);

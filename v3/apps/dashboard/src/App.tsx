@@ -9,7 +9,7 @@ import { DiagnosticsPage } from './pages/Diagnostics';
 import { CompletionPage } from './pages/Completion';
 import { WorkspacePage } from './pages/Workspace';
 import { ForgePage } from './pages/Forge';
-import { onEvent } from './api';
+import { api, onEvent } from './api';
 
 const pages = [
   { id: 'home', label: 'Home', view: Home },
@@ -39,7 +39,12 @@ export function App() {
 
   useEffect(() => { startEvents(); window.addEventListener('hashchange', () => setPage(currentPage())); }, []);
   useEffect(() => onConnection(setConnected), []);
-  useEffect(() => onEvent((e) => { if (e.type === 'completion.accepted') setCaught(true); if (e.type === 'completion.acked') setCaught(false); if (e.type === 'review.requested') setReview((e.payload as { transactionId: string }).transactionId); }), []);
+  useEffect(() => onEvent((e) => { if (e.type === 'completion.accepted') setCaught(true); if (e.type === 'completion.acked') setCaught(false); if (e.type === 'reconnected') {
+      // Resync the header dots after a dropped socket.
+      void api.get<{ items: unknown[] }>('/completion').then((c) => setCaught(c.items.length > 0)).catch(() => undefined);
+      void api.get<{ transaction: { transactionId: string; state: string } }[]>('/mastershell/staging').then((l) => setReview(l.find((t) => t.transaction.state === 'staged')?.transaction.transactionId ?? null)).catch(() => undefined);
+    }
+    if (e.type === 'review.requested') setReview((e.payload as { transactionId: string }).transactionId); }), []);
   useEffect(() => {
     const el = document.documentElement;
     if (theme === 'auto') el.removeAttribute('data-theme'); else el.setAttribute('data-theme', theme);

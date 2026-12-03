@@ -22,8 +22,12 @@ public sealed record HardwareProfile(
     string HomeViewId,
     IReadOnlyList<SurfaceView> Views,
     DialpadMapping Dialpad,
-    int Brightness,
-    bool EdgeGlowEnabled);
+    int Brightness = 80,
+    bool EdgeGlowEnabled = true)
+{
+    /// <summary>"full", "reduced" or "static" (default). Read from hardware.json but unused in v1; reserved for motion on the tiles.</summary>
+    public string MotionPreference { get; init; } = "static";
+}
 
 /// <summary>Current view plus the armed tile (null when nothing is armed). Armed means a consequential item awaits a second press.</summary>
 public sealed record ProjectionState(SurfaceView View, int? ArmedTile);

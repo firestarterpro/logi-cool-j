@@ -153,5 +153,6 @@
     ]
   },
   "brightness": 80,
-  "edgeGlowEnabled": true
+  "edgeGlowEnabled": true,
+  "motionPreference": "static"
 }

@@ -88,7 +88,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
                 var path = string.IsNullOrWhiteSpace(target) ? root : target;
                 if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return R(WorkspaceItemOutcome.Missing, null, "Folder does not exist.");
                 var leaf = Leaf(path);
-                var hit = Single(windows.Where(w => w.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase) && w.Title.Equals(leaf, StringComparison.OrdinalIgnoreCase)));
+                var hit = leaf.Length == 0 ? null : Single(windows.Where(w => w.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase) && (w.Title.Equals(leaf, StringComparison.OrdinalIgnoreCase) || w.Title.Equals(path.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))));
                 if (hit is not null) return R(WorkspaceItemOutcome.Reused, hit, "Existing Explorer window.");
                 _launcher.Launch("explorer.exe", Quote(path), null);
                 return R(WorkspaceItemOutcome.Opened, null, "Opened in Explorer.");
@@ -97,7 +97,16 @@ public sealed class WorkspaceManager : IWorkspaceManager
             {
                 if (!File.Exists(target)) return R(WorkspaceItemOutcome.Missing, null, "File does not exist.");
                 var name = Path.GetFileName(target);
-                var hit = Single(windows.Where(w => w.Title.Contains(name, StringComparison.OrdinalIgnoreCase) && !w.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)));
+                // Reuse needs process evidence: only the configured editor's own window counts, and the title must name the file as a whole token.
+                var editorProc = string.IsNullOrWhiteSpace(settings.EditorPath) ? null : Path.GetFileNameWithoutExtension(settings.EditorPath);
+                var parent = Leaf(Path.GetDirectoryName(target) ?? "");
+                var rootLeaf = Leaf(root ?? "");
+                bool PathEvidence(WindowRef w) => (parent.Length > 0 && Completion.CompletionEngine.TitleNames(w.Title, parent, Path.GetDirectoryName(target) ?? parent))
+                    || (rootLeaf.Length > 0 && Completion.CompletionEngine.TitleNames(w.Title, rootLeaf, root!));
+                var hit = name.Length == 0 ? null
+                    : Single(windows.Where(w => !w.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase) && !TerminalProcesses.Contains(w.ProcessName.ToLowerInvariant())
+                        && Completion.CompletionEngine.TitleNames(w.Title, name, target)
+                        && (editorProc is not null ? w.ProcessName.Equals(editorProc, StringComparison.OrdinalIgnoreCase) : PathEvidence(w))));
                 if (hit is not null) return R(WorkspaceItemOutcome.Reused, hit, "Already open.");
                 if (!string.IsNullOrWhiteSpace(settings.EditorPath)) _launcher.Launch(settings.EditorPath!, Quote(target), root);
                 else _launcher.Launch(target, null, root);
@@ -108,7 +117,9 @@ public sealed class WorkspaceManager : IWorkspaceManager
                 var dir = string.IsNullOrWhiteSpace(target) ? root : target;
                 if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return R(WorkspaceItemOutcome.Missing, null, "Directory does not exist.");
                 var leaf = Leaf(dir);
-                var hit = Single(windows.Where(w => TerminalProcesses.Contains(w.ProcessName.ToLowerInvariant()) && w.Title.Contains(leaf, StringComparison.OrdinalIgnoreCase)));
+                // Terminal process, and the title carries the full path or the folder name as a whole token. Ambiguous or weak evidence opens a new one.
+                var hit = leaf.Length == 0 ? Single(windows.Where(w => TerminalProcesses.Contains(w.ProcessName.ToLowerInvariant()) && w.Title.Contains(dir.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)))
+                    : Single(windows.Where(w => TerminalProcesses.Contains(w.ProcessName.ToLowerInvariant()) && Completion.CompletionEngine.TitleNames(w.Title, leaf, dir)));
                 if (hit is not null) return R(WorkspaceItemOutcome.Reused, hit, "Existing terminal for this folder.");
                 _launcher.OpenTerminal(dir);
                 return R(WorkspaceItemOutcome.Opened, null, "Opened a terminal (nothing was typed).");

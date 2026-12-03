@@ -51,6 +51,7 @@ const listeners = new Set<Listener>();
 const statusListeners = new Set<(connected: boolean) => void>();
 let socket: WebSocket | null = null;
 let connected = false;
+let hasOpened = false;
 
 function setConnected(v: boolean) { connected = v; statusListeners.forEach((l) => l(v)); }
 
@@ -59,7 +60,12 @@ export function startEvents() {
   const url = config.api.replace(/^http/, 'ws') + '/ws?token=' + encodeURIComponent(config.token);
   const open = () => {
     socket = new WebSocket(url);
-    socket.onopen = () => setConnected(true);
+    socket.onopen = () => {
+      const again = hasOpened; hasOpened = true;
+      setConnected(true);
+      // After a reconnect every page may have missed events: tell listeners to resync (useResource reloads on this).
+      if (again) listeners.forEach((l) => l({ type: 'reconnected', at: new Date().toISOString(), payload: null }));
+    };
     socket.onmessage = (m) => { try { const e = JSON.parse(m.data) as WsEvent; listeners.forEach((l) => l(e)); } catch { /* ignore */ } };
     socket.onclose = () => { socket = null; setConnected(false); setTimeout(open, 2000); };
     socket.onerror = () => socket?.close();

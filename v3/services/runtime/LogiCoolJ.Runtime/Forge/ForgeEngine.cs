@@ -125,7 +125,7 @@ internal static class T
     private static string Collapse(string s) => Regex.Replace(s.Trim(), @"\s+", " ");
 
     public static (string, IReadOnlyList<string>) AiPrompt(string text) =>
-        ($"You are helping with the task below.\n\n## Task\n{Collapse(text)}\n\n## Context\n(add the relevant files, constraints and background here)\n\n## Constraints\n- Be concise and specific.\n- Ask before assuming missing details.\n\n## Output\n(describe the format you want)\n", new[] { "Fill in the bracketed sections before sending." });
+        ($"You are helping with the task below.\n\n## Task\n{text.Replace("\r\n", "\n").Trim()}\n\n## Context\n(add the relevant files, constraints and background here)\n\n## Constraints\n- Be concise and specific.\n- Ask before assuming missing details.\n\n## Output\n(describe the format you want)\n", new[] { "Fill in the bracketed sections before sending." });
 
     public static (string, IReadOnlyList<string>) CodingTask(string text)
     {
@@ -146,11 +146,11 @@ internal static class T
 
     private static readonly Dictionary<string, string> Typos = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["teh"] = "the", ["recieve"] = "receive", ["adn"] = "and", ["dont"] = "don't", ["cant"] = "can't", ["wont"] = "won't", ["thier"] = "their",
+        ["teh"] = "the", ["recieve"] = "receive", ["adn"] = "and", ["dont"] = "don't", ["cant"] = "can't", ["thier"] = "their",
         ["definately"] = "definitely", ["seperate"] = "separate", ["occured"] = "occurred", ["becuase"] = "because", ["alot"] = "a lot", ["im"] = "I'm",
         ["ive"] = "I've", ["youre"] = "you're", ["wouldnt"] = "wouldn't", ["couldnt"] = "couldn't", ["shouldnt"] = "shouldn't", ["didnt"] = "didn't",
         ["doesnt"] = "doesn't", ["isnt"] = "isn't", ["wasnt"] = "wasn't", ["untill"] = "until", ["wich"] = "which", ["taht"] = "that", ["thats"] = "that's",
-        ["whats"] = "what's", ["lets"] = "let's", ["tomorow"] = "tomorrow", ["acheive"] = "achieve", ["beleive"] = "believe", ["freind"] = "friend",
+        ["whats"] = "what's", ["tomorow"] = "tomorrow", ["acheive"] = "achieve", ["beleive"] = "believe", ["freind"] = "friend",
     };
 
     public static (string, IReadOnlyList<string>) Corrected(string text)
@@ -158,13 +158,17 @@ internal static class T
         var fixes = 0;
         var lines = text.Replace("\r\n", "\n").Split('\n').Select(line =>
         {
-            var l = Regex.Replace(line.Trim(), @"[ \t]+", " ");
+            // Tokens that look like URLs, paths, emails or identifiers are set aside untouched.
+            var held = new List<string>();
+            var l = Regex.Replace(line.Trim(), @"\S*(?:://|[\\/@]|\w\.\w|_|[a-z][A-Z])\S*", m => { held.Add(m.Value); return "\u0001" + (held.Count - 1) + "\u0002"; });
+            l = Regex.Replace(l, @"[ \t]+", " ");
             l = Regex.Replace(l, @"\s+([,.;:!?])", "$1");
             l = Regex.Replace(l, @"([,;:!?])(?=[A-Za-z])", "$1 ");
-            l = Regex.Replace(l, @"\.(?=[A-Z][a-z])", ". ");
+            l = Regex.Replace(l, @"(?<=[a-z0-9""'])\.(?=[A-Z][a-z])", ". ");
             l = Regex.Replace(l, @"\b[A-Za-z']+\b", m => { if (Typos.TryGetValue(m.Value, out var r)) { fixes++; return r; } return m.Value; });
             l = Regex.Replace(l, @"\bi\b", "I");
             l = Regex.Replace(l, @"(^|[.!?]\s+)([a-z])", m => m.Groups[1].Value + char.ToUpperInvariant(m.Groups[2].Value[0]));
+            l = Regex.Replace(l, @"\u0001(\d+)\u0002", m => held[int.Parse(m.Groups[1].Value)]);
             if (l.Length > 0 && char.IsLetterOrDigit(l[^1]) && l.Split(' ').Length > 3) l += ".";
             return l;
         });
@@ -195,7 +199,7 @@ internal static class T
             var l = Regex.Replace(line.Trim(), @"^([-*•]|\d+[.)]|\[[ xX]\])\s*", "");
             if (l.Length == 0) continue;
             foreach (var s in SentenceSplit.Split(l))
-                foreach (var c in Regex.Split(s, @";|,\s*(?:and\s+)?|\s+and then\s+|\s+then\s+"))
+                foreach (var c in Regex.Split(s, @";|(?:(?<!\d),|,(?!\d))\s*(?:and\s+)?|\s+and then\s+|\s+then\s+"))
                 {
                     var item = c.Trim().TrimEnd('.', ';');
                     if (item.Length > 1) parts.Add(char.ToUpperInvariant(item[0]) + item[1..]);
@@ -218,13 +222,14 @@ internal static class T
 
     public static (string, IReadOnlyList<string>) Grocery(string text)
     {
-        var raw = Regex.Split(text.Replace("\r\n", "\n"), @"\n|,|;|\band\b|\bplus\b", RegexOptions.IgnoreCase)
+        var raw = Regex.Split(text.Replace("\r\n", "\n"), @"\n|(?<!\d),|,(?!\d)|;|\band\b|\bplus\b", RegexOptions.IgnoreCase)
             .Select(x => Regex.Replace(x.Trim(), @"^([-*•]|\[[ xX]\])\s*|^(?:buy|get|need|pick up|grab|some)\s+", "", RegexOptions.IgnoreCase).Trim().TrimEnd('.'))
             .Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var groups = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var item in raw)
         {
-            var aisle = Aisles.FirstOrDefault(a => a.Words.Any(w => item.Contains(w, StringComparison.OrdinalIgnoreCase))).Aisle ?? "Other";
+            var aisle = Aisles.SelectMany(a => a.Words.Where(w => Regex.IsMatch(item, $@"\b{Regex.Escape(w)}(?:s|es)?\b", RegexOptions.IgnoreCase)).Select(w => (a.Aisle, w.Length)))
+                .OrderByDescending(t => t.Length).Select(t => t.Aisle).FirstOrDefault() ?? "Other";
             if (!groups.TryGetValue(aisle, out var l)) groups[aisle] = l = new List<string>();
             l.Add(item);
         }
@@ -290,12 +295,11 @@ internal static class T
 
     public static string Sanitize(PrivacyRouter router, string text, PrivacyDecision d, bool ownerConfidential)
     {
-        var o = d.Findings.Count > 0 ? router.Redact(text, d) : text;
+        var o = router.IsOwnerConfidential(text, ownerConfidential) || d.Findings.Count > 0 || d.Sensitivity == Sensitivity.Confidential ? router.Redact(text, d with { OwnerMarkedConfidential = ownerConfidential }) : text;
         o = Regex.Replace(o, @"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", "[EMAIL]");
         o = Regex.Replace(o, @"(?<!\d)(?:\+?\d{1,3}[ .\-]?)?(?:\(\d{3}\)|\d{3})[ .\-]?\d{3}[ .\-]?\d{4}(?!\d)", "[PHONE]");
         o = Regex.Replace(o, @"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[IP]");
         o = Regex.Replace(o, @"(?i)([A-Z]:\\Users\\)[^\\\s]+", "$1[USER]");
-        if (ownerConfidential && d.Findings.Count == 0) o = $"[REDACTED:confidential length={text.Length}]";
         return o;
     }
 

@@ -35,10 +35,17 @@ public sealed class HostRuntime : IAsyncDisposable
 
     public static async Task<HostRuntime> StartAsync(HostOptions opts, DataRoot root)
     {
-        var factory = new HardwareFactory(_ => { });
+        var startupLog = new List<string>();
+        var factory = new HardwareFactory(m => { lock (startupLog) startupLog.Add(m); });
         var hw = await factory.CreateAsync(opts.Hardware);
         var rt = new LogiRuntime(new RuntimeOptions { DataRoot = root, Hardware = hw, StartHardware = !factory.StartedAlready });
         await rt.StartAsync();
+        lock (startupLog)
+            foreach (var m in startupLog)
+                rt.Diagnostics.Record(LogiCoolJ.Contracts.Runtime.DiagnosticLevel.Info, "hardware", m.Contains("explicit --direct") ? "hardware.explicit-direct" : "hardware.note", m);
+        var rootInfo = LogiCoolJ.Runtime.Diagnostics.DataRootDiagnostics.Describe(root);
+        rt.Diagnostics.Record(rootInfo.Warning is null ? LogiCoolJ.Contracts.Runtime.DiagnosticLevel.Info : LogiCoolJ.Contracts.Runtime.DiagnosticLevel.Warning,
+            "storage", rootInfo.Virtualized ? "storage.virtualized" : "storage.data-root", rootInfo.Warning ?? $"Data root: {rootInfo.Root}");
 
         var token = opts.Token ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });

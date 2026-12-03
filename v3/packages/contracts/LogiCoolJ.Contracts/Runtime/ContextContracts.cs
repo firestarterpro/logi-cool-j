@@ -8,7 +8,11 @@ public sealed record WindowRef(
     int ProcessId,
     string ProcessName,
     string Title,
-    DateTimeOffset ObservedAt);
+    DateTimeOffset ObservedAt)
+{
+    /// <summary>UTC ticks when the owning process started. Guards against a recycled process id binding the wrong window.</summary>
+    public long? ProcessStartTicks { get; init; }
+}
 
 /// <summary>Text is held in memory; persisted copies go through the privacy router (redacted when sensitive).</summary>
 public sealed record ClipboardSnapshot(
@@ -18,7 +22,11 @@ public sealed record ClipboardSnapshot(
     int Length,
     IReadOnlyList<string> Formats,
     DateTimeOffset CapturedAt,
-    WindowRef? OwnerWindow);
+    WindowRef? OwnerWindow)
+{
+    /// <summary>True when the clipboard could not be opened (another app holds it), which is different from an empty clipboard.</summary>
+    public bool Busy { get; init; }
+}
 
 public enum Confidence { Unknown, Guessed, Verified, Explicit }
 

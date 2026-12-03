@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace LogiCoolJ.Contracts.Library;
@@ -124,6 +125,7 @@ public sealed record LibraryRecipe
     [JsonPropertyName("evidence")] public IReadOnlyList<Evidence> Evidence { get; init; } = Array.Empty<Evidence>();
     [JsonPropertyName("implementation")] public ImplementationState? Implementation { get; init; }
     [JsonPropertyName("requiredInputs")] public IReadOnlyList<string> RequiredInputs { get; init; } = Array.Empty<string>();
+    [JsonConverter(typeof(StringOrIdObjectListConverter))]
     [JsonPropertyName("authorityProjects")] public IReadOnlyList<string> AuthorityProjects { get; init; } = Array.Empty<string>();
     [JsonPropertyName("participatingProviderIds")] public IReadOnlyList<string> ParticipatingProviderIds { get; init; } = Array.Empty<string>();
     [JsonPropertyName("deterministicSteps")] public IReadOnlyList<RecipeStep> DeterministicSteps { get; init; } = Array.Empty<RecipeStep>();
@@ -188,3 +190,36 @@ public sealed record RoutineParameter(
     [property: JsonPropertyName("type")] string Type,          // string | int | bool | projectId | enum
     [property: JsonPropertyName("allowedValues")] IReadOnlyList<string>? AllowedValues,
     [property: JsonPropertyName("pattern")] string? Pattern);
+
+
+/// <summary>
+/// Reads a list whose items are either plain id strings or objects carrying an id (census recipes emit objects such as
+/// {"projectId":"x","role":"..."}). The id is taken from id, projectId, project or name, in that order. Writes plain strings.
+/// </summary>
+public sealed class StringOrIdObjectListConverter : JsonConverter<IReadOnlyList<string>>
+{
+    public override IReadOnlyList<string> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var list = new List<string>();
+        if (reader.TokenType == JsonTokenType.Null) return list;
+        using var doc = JsonDocument.ParseValue(ref reader);
+        var root = doc.RootElement;
+        if (root.ValueKind == JsonValueKind.String) { if (root.GetString() is { Length: > 0 } one) list.Add(one); return list; }
+        if (root.ValueKind != JsonValueKind.Array) return list;
+        foreach (var el in root.EnumerateArray())
+        {
+            if (el.ValueKind == JsonValueKind.String) { if (el.GetString() is { Length: > 0 } s) list.Add(s); }
+            else if (el.ValueKind == JsonValueKind.Object)
+                foreach (var key in new[] { "id", "projectId", "project", "name" })
+                    if (el.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } id) { list.Add(id); break; }
+        }
+        return list;
+    }
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyList<string> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var v in value) writer.WriteStringValue(v);
+        writer.WriteEndArray();
+    }
+}

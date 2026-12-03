@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LogiCoolJ.Contracts.Hardware;
@@ -58,7 +59,16 @@ public sealed class ProfileStore
         var privacy = ReadObject<PrivacySettings>(dir, "privacy.json", issues) ?? new PrivacySettings();
         var settings = ReadObject<RuntimeSettings>(dir, "settings.json", issues, optional: true) ?? new RuntimeSettings();
 
-        hardware = NormalizeHardware(hardware, issues);
+        try { hardware = NormalizeHardware(hardware, issues); }
+        catch (Exception ex) when (ex is NullReferenceException or ArgumentException or InvalidOperationException)
+        {
+            issues.Add(new ProfileIssue("hardware.json", "error", "Hardware profile is malformed; defaults are used: " + ex.Message, null));
+            hardware = DefaultHardware();
+        }
+        privacy.ConfidentialPatterns ??= new List<string>();
+        privacy.ConfidentialProjectIds ??= new List<string>();
+        privacy.ConfidentialPatterns.RemoveAll(string.IsNullOrWhiteSpace);
+        privacy.ConfidentialProjectIds.RemoveAll(string.IsNullOrWhiteSpace);
         foreach (var pat in privacy.ConfidentialPatterns.ToList())
         {
             try { _ = new Regex(pat, RegexOptions.None, TimeSpan.FromMilliseconds(100)); }
@@ -107,7 +117,7 @@ public sealed class ProfileStore
 
     private static HardwareProfile NormalizeHardware(HardwareProfile h, List<ProfileIssue> issues)
     {
-        var views = (h.Views ?? Array.Empty<SurfaceView>()).Where(v => !string.IsNullOrWhiteSpace(v.ViewId)).ToList();
+        var views = (h.Views ?? Array.Empty<SurfaceView>()).Where(v => v is not null && !string.IsNullOrWhiteSpace(v.ViewId)).ToList();
         if (views.Count == 0) views = DefaultHardware().Views.ToList();
         var normalized = new List<SurfaceView>();
         foreach (var v in views)
@@ -115,6 +125,7 @@ public sealed class ProfileStore
             var slots = new SlotAssignment?[9];
             foreach (var s in v.Slots ?? Array.Empty<SlotAssignment>())
             {
+                if (s is null) continue;
                 if (s.TileIndex is < 0 or > 8) { issues.Add(new ProfileIssue("hardware.json", "warning", $"View '{v.ViewId}' has a slot with invalid tile index {s.TileIndex}.", v.ViewId)); continue; }
                 slots[s.TileIndex] = s;
             }
@@ -123,7 +134,11 @@ public sealed class ProfileStore
         }
         var home = normalized.Any(v => v.ViewId == h.HomeViewId) ? h.HomeViewId : normalized[0].ViewId;
         var dial = h.Dialpad ?? DefaultHardware().Dialpad;
-        return h with { HomeViewId = home, Views = normalized, Dialpad = dial, Brightness = Math.Clamp(h.Brightness, 0, 100) };
+        if (dial.ButtonActions is null) dial = dial with { ButtonActions = DefaultHardware().Dialpad.ButtonActions };
+        // motionPreference is read but unused in v1 (reserved for tile motion). Unknown values fall back to the default.
+        var motion = h.MotionPreference is "full" or "reduced" or "static" ? h.MotionPreference : "static";
+        if (motion != h.MotionPreference) issues.Add(new ProfileIssue("hardware.json", "warning", $"motionPreference '{h.MotionPreference}' is not full, reduced or static; using static.", null));
+        return h with { HomeViewId = home, Views = normalized, Dialpad = dial, Brightness = Math.Clamp(h.Brightness, 0, 100), MotionPreference = motion };
     }
 
     private static string? ValidateAction(LibraryAction a)
@@ -156,6 +171,22 @@ public sealed class ProfileStore
     }
 
     private static string? ValidateProject(ProjectRecord p) => string.IsNullOrWhiteSpace(p.Name) ? "name is required" : null;
+
+    private static readonly NullabilityInfoContext Nullability = new();
+
+    /// <summary>JSON null into a property declared non-nullable would crash later code; reject that record with a clear issue.</summary>
+    private static string? NullListProblem(object item)
+    {
+        foreach (var prop in item.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (prop.PropertyType.IsValueType || prop.GetIndexParameters().Length > 0 || prop.GetMethod is null) continue;
+            if (prop.GetValue(item) is not null) continue;
+            NullabilityInfo info;
+            lock (Nullability) info = Nullability.Create(prop);
+            if (info.ReadState == NullabilityState.NotNull) return $"'{prop.Name}' must not be null";
+        }
+        return null;
+    }
 
     private static List<T> ReadList<T>(string dir, string file, string[] containers, List<ProfileIssue> issues, Func<T, string?> id, Func<T, string?> validate)
     {
@@ -191,7 +222,9 @@ public sealed class ProfileStore
             var key = id(item);
             if (string.IsNullOrWhiteSpace(key)) { issues.Add(new ProfileIssue(file, "warning", "Record skipped: id is empty.", $"[{index}]")); continue; }
             if (!seen.Add(key)) { issues.Add(new ProfileIssue(file, "warning", $"Duplicate id '{key}' ignored.", $"[{index}]")); continue; }
-            var problem = validate(item);
+            string? problem;
+            try { problem = NullListProblem(item) ?? validate(item); }
+            catch (Exception ex) when (ex is NullReferenceException or ArgumentException or InvalidOperationException) { problem = "malformed record (" + ex.GetType().Name + ")"; }
             if (problem is not null) { issues.Add(new ProfileIssue(file, "warning", $"Record '{key}' skipped: {problem}.", $"[{index}]")); continue; }
             result.Add(item);
         }

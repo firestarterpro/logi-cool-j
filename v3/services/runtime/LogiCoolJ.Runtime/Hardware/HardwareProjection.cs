@@ -6,6 +6,7 @@ using LogiCoolJ.Runtime.Diagnostics;
 using LogiCoolJ.Runtime.Profile;
 using LogiCoolJ.Runtime.Staging;
 using LogiCoolJ.Runtime.Storage;
+using System.Diagnostics;
 
 namespace LogiCoolJ.Runtime.Hardware;
 
@@ -47,7 +48,23 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
     private sealed record Armed(string TransactionId, int Tile, string Fingerprint, DateTimeOffset Expires);
     private Armed? _armed;
     private ITimer? _armTimer;
-    public static readonly TimeSpan ArmWindow = TimeSpan.FromSeconds(4);
+    public static readonly TimeSpan ArmWindow = StagingService.RunArmWindow;
+
+    // The transaction the owner last selected on a tile. Pinned tiles (Copy, Return, ...) act on it, never on "whatever is newest".
+    private string? _selectedTx;
+
+    // Render owner: one task renders (latest wins). Gesture handling only requests a render and never awaits the device.
+    private sealed class LastSent
+    {
+        public string ViewId = "";
+        public int Brightness = -1;
+        public readonly Dictionary<int, byte[]> Tiles = new();
+        public readonly Dictionary<int, (Rgb Color, int Width)> Glows = new();
+    }
+    private readonly Dictionary<string, LastSent> _lastSent = new();
+    private bool _renderPending, _renderRunning;
+    private Task _renderTask = Task.CompletedTask;
+    private readonly HashSet<Task> _inflight = new();
 
     public event EventHandler<SurfaceView>? ViewChanged;
     public event EventHandler<string>? ReviewRequested;
@@ -92,7 +109,18 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
     /// <summary>Re-resolve the current dynamic view and render (state behind a dynamic view changed).</summary>
     public Task RefreshAsync() { Enqueue(() => RefreshIfDynamicAsync()); return Task.CompletedTask; }
 
-    public Task WhenIdleAsync() { lock (_gate) return _tail; }
+    public async Task WhenIdleAsync()
+    {
+        while (true)
+        {
+            Task tail, render; Task[] inflight;
+            lock (_gate) { tail = _tail; inflight = _inflight.ToArray(); render = _renderRunning ? _renderTask : Task.CompletedTask; }
+            await tail.ConfigureAwait(false);
+            foreach (var t in inflight) { try { await t.ConfigureAwait(false); } catch { } }
+            try { await render.ConfigureAwait(false); } catch { }
+            lock (_gate) { if (ReferenceEquals(tail, _tail) && _inflight.Count == 0 && !_renderRunning && !_renderPending) return; }
+        }
+    }
 
     public void OnProfileReloaded()
     {
@@ -104,7 +132,8 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
                 if (!ViewExists(_stack[^1])) { _stack.Clear(); _selections.Clear(); _stack.Add(home); _selections.Add(null); _selected = null; }
                 (_current, _currentArgs) = Resolve(_stack[^1]);
             }
-            await RenderAsync(CancellationToken.None).ConfigureAwait(false);
+            RequestRender();
+            await Task.CompletedTask;
         });
     }
 
@@ -120,8 +149,13 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
 
     public bool IsArmed { get { lock (_gate) return _armed is { } a && a.Expires > _time.GetUtcNow(); } }
 
-    private void DisarmLocked() { _armed = null; _armTimer?.Dispose(); _armTimer = null; }
-    private void OnDeviceStatus(object? s, DeviceStatus st) { if (st.Identity.Kind == DeviceKind.Keypad && st.State == ConnectionState.Claimed) Enqueue(() => RenderAsync(CancellationToken.None)); }
+    private void DisarmLocked(bool central = true) { _armed = null; _armTimer?.Dispose(); _armTimer = null; if (central) _staging.DisarmRun(); }
+    private void OnDeviceStatus(object? s, DeviceStatus st)
+    {
+        if (st.Identity.Kind != DeviceKind.Keypad || st.State != ConnectionState.Claimed) return;
+        lock (_gate) _lastSent.Remove(st.Identity.DeviceId); // a (re)claimed device has unknown contents: send the full grid again
+        Enqueue(() => { RequestRender(); return Task.CompletedTask; });
+    }
 
     private void OnGesture(object? s, GestureEvent g) => Enqueue(() => HandleGestureAsync(g));
 
@@ -132,7 +166,7 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
         lock (_gate)
         {
             if (_current.Slots.FirstOrDefault(x => x.TileIndex == e.Control.Index) is { } slot)
-                _frozen[(e.DeviceId, e.Control)] = (slot, _currentArgs.GetValueOrDefault(e.Control.Index));
+                _frozen[(e.DeviceId, e.Control)] = (Effective(slot), _currentArgs.GetValueOrDefault(e.Control.Index)); // resolved action, not the raw slot
         }
     }
 
@@ -154,10 +188,17 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
         lock (_gate)
         {
             dyn = _dynamic.ContainsKey(_current.ViewId);
-            if (dyn) (_current, _currentArgs) = Resolve(_current.ViewId);
+            if (dyn)
+            {
+                // Selection follows the transaction, not the tile index: tiles may reorder when items change.
+                string? keep = _selected is { } sel ? _currentArgs.GetValueOrDefault(sel)?.GetValueOrDefault("transactionId") : null;
+                (_current, _currentArgs) = Resolve(_current.ViewId);
+                if (keep is not null) { var m = _currentArgs.FirstOrDefault(kv => kv.Value.GetValueOrDefault("transactionId") == keep); if (m.Value is not null) _selected = m.Key; }
+            }
         }
-        if (dyn) await RenderAsync(CancellationToken.None).ConfigureAwait(false);
+        if (dyn) RequestRender();
         else _bus.Publish("hardware.changed");
+        await Task.CompletedTask;
     }
 
     // ---------- IHardwareProjection ----------
@@ -170,7 +211,7 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
             if (!ViewExists(viewId)) { _diag.Record(DiagnosticLevel.Warning, "projection", "projection.unknown-view", $"View '{viewId}' does not exist."); return Task.CompletedTask; }
             _selections[^1] = _selected;
             if (push) { _stack.Add(viewId); _selections.Add(null); } else { _stack[^1] = viewId; _selections[^1] = null; }
-            _selected = null;
+            _selected = null; _selectedTx = null;
             (_current, _currentArgs) = Resolve(viewId);
             view = _current;
         }
@@ -187,6 +228,7 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
             _stack.RemoveAt(_stack.Count - 1); _selections.RemoveAt(_selections.Count - 1);
             _selected = _selections[^1]; // back returns to the prior selection
             (_current, _currentArgs) = Resolve(_stack[^1]);
+            _selectedTx = _selected is { } bs ? _currentArgs.GetValueOrDefault(bs)?.GetValueOrDefault("transactionId") : null;
             view = _current;
         }
         RaiseView(view);
@@ -199,7 +241,7 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
         lock (_gate)
         {
             var home = _profile().Hardware.HomeViewId;
-            _stack.Clear(); _selections.Clear(); _stack.Add(home); _selections.Add(null); _selected = null;
+            _stack.Clear(); _selections.Clear(); _stack.Add(home); _selections.Add(null); _selected = null; _selectedTx = null;
             (_current, _currentArgs) = Resolve(home);
             view = _current;
         }
@@ -252,7 +294,7 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
                 await HandleTapAsync(g.DeviceId, g.Controls[0]).ConfigureAwait(false);
                 break;
             case GestureKind.Chord when g.Controls.Any(c => c is { Kind: ControlKind.PageKey, Index: 0 }) && g.Controls.Any(c => c is { Kind: ControlKind.PageKey, Index: 1 }):
-                await HomeAsync(CancellationToken.None).ConfigureAwait(false);
+                _ = HomeAsync(CancellationToken.None);
                 break;
             case GestureKind.Repeat when g.Controls.Count > 0 && g.Controls[0].Kind == ControlKind.PageKey:
                 await PageAsync(g.Controls[0].Index == 0 ? -1 : 1).ConfigureAwait(false);
@@ -295,15 +337,21 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
         SlotAssignment slot; IReadOnlyDictionary<string, string>? args; var commitArmed = false;
         lock (_gate)
         {
-            if (_frozen.Remove((deviceId, c), out var f)) { slot = f.Slot; args = f.Args; }
-            else { slot = _current.Slots.FirstOrDefault(x => x.TileIndex == c.Index) ?? new SlotAssignment(c.Index, SlotRole.Empty, null, null, null, LiveState.Idle, null); args = _currentArgs.GetValueOrDefault(c.Index); }
-            slot = Effective(slot);
+            if (_frozen.Remove((deviceId, c), out var f)) { slot = f.Slot; args = f.Args; } // already resolved at press time
+            else
+            {
+                slot = _current.Slots.FirstOrDefault(x => x.TileIndex == c.Index) ?? new SlotAssignment(c.Index, SlotRole.Empty, null, null, null, LiveState.Idle, null);
+                args = _currentArgs.GetValueOrDefault(c.Index);
+                slot = Effective(slot);
+            }
             if (slot.ActionId is null && slot.Label is null) return;
             _selected = c.Index; // tap selects
-            if (_armed is { } ar && ar.Tile == c.Index && slot.ActionId == BuiltinIds.MasterShellRun) commitArmed = true;
+            // Remember the item the owner picked; tapping a pinned tile must not lose it (Copy, Return and Ack act on it).
+            if (args?.GetValueOrDefault("transactionId") is { } tapTx) _selectedTx = tapTx;
+            if (_armed is { } ar && ar.Tile == c.Index && Canon(slot.ActionId) == BuiltinIds.MasterShellRun) commitArmed = true;
         }
         if (commitArmed) { await ChooseAsync().ConfigureAwait(false); return; }
-        if (slot.ActionId is null || IsSelectOnly(slot)) { await RenderAsync(CancellationToken.None).ConfigureAwait(false); return; }
+        if (slot.ActionId is null || IsSelectOnly(slot)) { RequestRender(); return; }
         await InvokeSlotAsync(slot, args, InvocationSource.Keypad).ConfigureAwait(false);
     }
 
@@ -315,10 +363,10 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
         {
             case null: return;
             case "nav.choose": await ChooseAsync().ConfigureAwait(false); break;
-            case "nav.back": await BackAsync(CancellationToken.None).ConfigureAwait(false); break;
-            case "nav.home": await HomeAsync(CancellationToken.None).ConfigureAwait(false); break;
+            case "nav.back": _ = BackAsync(CancellationToken.None); break;
+            case "nav.home": _ = HomeAsync(CancellationToken.None); break;
             case "nav.dashboard": try { DashboardRequested?.Invoke(this, EventArgs.Empty); } catch { } break;
-            case "nav.ack": await AcknowledgeAsync().ConfigureAwait(false); break;
+            case "nav.ack": _ = AcknowledgeAsync(); break;
             default: await InvokeSlotAsync(new SlotAssignment(-1, SlotRole.Pinned, action, null, null, LiveState.Idle, null), null, InvocationSource.Dialpad).ConfigureAwait(false); break;
         }
     }
@@ -335,7 +383,8 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
             slot = Effective(slot);
         }
         if (slot.ActionId is null) return;
-        if (slot.ActionId == BuiltinIds.MasterShellRun)
+        var canon = Canon(slot.ActionId);
+        if (canon == BuiltinIds.MasterShellRun)
         {
             var tx = args?.GetValueOrDefault("transactionId");
             if (tx is null) return;
@@ -347,29 +396,31 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
                 return; // the staged tile already shows NeedsReview from its transaction state
             }
             // Armed toggle: the first Choose only arms; a second press of the same tile inside the window commits.
+            // The authoritative arm lives in StagingService and is consumed by the run path itself.
             bool commit; int tile;
             lock (_gate)
             {
                 tile = _selected!.Value;
                 var fp = _staging.List().FirstOrDefault(t => t.TransactionId == tx)?.Fingerprint ?? "";
                 commit = _armed is { } a && a.TransactionId == tx && a.Tile == tile && a.Fingerprint == fp && a.Expires > _time.GetUtcNow();
-                if (commit) DisarmLocked();
+                if (commit) DisarmLocked(central: false);
                 else
                 {
                     DisarmLocked();
                     _armed = new Armed(tx, tile, fp, _time.GetUtcNow() + ArmWindow);
-                    _armTimer = _time.CreateTimer(_ => Enqueue(async () => { lock (_gate) { if (_armed is { } x && x.Expires <= _time.GetUtcNow().AddMilliseconds(50)) DisarmLocked(); } await RenderAsync(CancellationToken.None); }), null, ArmWindow + TimeSpan.FromMilliseconds(100), Timeout.InfiniteTimeSpan);
+                    _staging.ArmRun(tx);
+                    _armTimer = _time.CreateTimer(_ => Enqueue(() => { lock (_gate) { if (_armed is { } x && x.Expires <= _time.GetUtcNow().AddMilliseconds(50)) DisarmLocked(); } RequestRender(); return Task.CompletedTask; }), null, ArmWindow + TimeSpan.FromMilliseconds(100), Timeout.InfiniteTimeSpan);
                 }
             }
-            if (!commit) { await RenderAsync(CancellationToken.None).ConfigureAwait(false); return; }
+            if (!commit) { RequestRender(); return; }
         }
         // Choose is the deliberate step for select-only tiles and copies after a Forge transform.
-        if (slot.ActionId == "catcher.item") { await InvokeSlotAsync(slot with { ActionId = "catcher.return" }, args, InvocationSource.Dialpad).ConfigureAwait(false); return; }
-        if (slot.ActionId == "workspace.item") { await InvokeSlotAsync(slot with { ActionId = "workspace.open" }, args, InvocationSource.Dialpad).ConfigureAwait(false); return; }
-        if (slot.ActionId == "forge.transform")
+        if (canon == "catcher.item") { await InvokeSlotAsync(slot with { ActionId = "catcher.return" }, args, InvocationSource.Dialpad).ConfigureAwait(false); return; }
+        if (canon == "workspace.item") { await InvokeSlotAsync(slot with { ActionId = "workspace.open" }, args, InvocationSource.Dialpad).ConfigureAwait(false); return; }
+        if (canon == "forge.transform")
         {
-            await InvokeSlotAsync(slot, args, InvocationSource.Dialpad).ConfigureAwait(false);
-            await InvokeSlotAsync(slot with { ActionId = "forge.copy" }, args, InvocationSource.Dialpad).ConfigureAwait(false);
+            // Copy only what this Choose just produced: a failed or blocked transform copies nothing.
+            await InvokeSlotAsync(slot, args, InvocationSource.Dialpad, then: res => res.Outcome == InvocationOutcome.Done ? (slot with { ActionId = "forge.copy" }, args) : null).ConfigureAwait(false);
             return;
         }
         await InvokeSlotAsync(slot, args, InvocationSource.Dialpad).ConfigureAwait(false);
@@ -381,33 +432,69 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
         return RenderAsync(CancellationToken.None);
     }
 
-    private async Task InvokeSlotAsync(SlotAssignment slot, IReadOnlyDictionary<string, string>? args, InvocationSource source)
+    /// <summary>
+    /// Prepares the invocation on the gesture queue (arguments are frozen now), then runs it on its own tracked task, so a long
+    /// command never blocks the next gesture. <paramref name="then"/> may name a follow-up invocation for a successful result.
+    /// </summary>
+    private Task InvokeSlotAsync(SlotAssignment slot, IReadOnlyDictionary<string, string>? args, InvocationSource source,
+        Func<InvocationResult, (SlotAssignment Slot, IReadOnlyDictionary<string, string>? Args)?>? then = null)
     {
         var id = slot.ActionId!;
         if (id.StartsWith("nav.", StringComparison.Ordinal))
         {
             switch (id)
             {
-                case "nav.back": await BackAsync(CancellationToken.None).ConfigureAwait(false); break;
-                case "nav.home": await HomeAsync(CancellationToken.None).ConfigureAwait(false); break;
-                case "nav.choose": await ChooseAsync().ConfigureAwait(false); break;
-                case "nav.ack": await AcknowledgeAsync().ConfigureAwait(false); break;
+                case "nav.back": _ = BackAsync(CancellationToken.None); break;
+                case "nav.home": _ = HomeAsync(CancellationToken.None); break;
+                case "nav.choose": return ChooseAsync();
+                case "nav.ack": _ = AcknowledgeAsync(); break;
                 case "nav.dashboard": try { DashboardRequested?.Invoke(this, EventArgs.Empty); } catch { } break;
             }
-            return;
+            return Task.CompletedTask;
         }
-        var a = args is null ? new Dictionary<string, string>() : new Dictionary<string, string>(args);
-        // MasterShell actions act on the selected staged tile.
-        if (id.StartsWith("mastershell.", StringComparison.Ordinal) && id != BuiltinIds.MasterShellCapture && !a.ContainsKey("transactionId"))
+        var first = (id, PrepareArgs(id, args));
+        var work = Task.Run(async () =>
         {
-            lock (_gate)
-                if (_selected is { } sel && _currentArgs.TryGetValue(sel, out var sa) && sa.TryGetValue("transactionId", out var tid)) a["transactionId"] = tid;
+            try
+            {
+                var res = await InvokeNowAsync(first.id, first.Item2, source).ConfigureAwait(false);
+                if (then?.Invoke(res) is { } next && next.Slot.ActionId is { } nid)
+                    await InvokeNowAsync(nid, PrepareArgs(nid, next.Args), source).ConfigureAwait(false);
+            }
+            catch (Exception ex) { _diag.Record(DiagnosticLevel.Warning, "projection", "projection.fault", ex.GetType().Name + ": " + ex.Message); }
+        });
+        lock (_gate) _inflight.Add(work);
+        _ = work.ContinueWith(t => { lock (_gate) _inflight.Remove(t); }, TaskScheduler.Default);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Alias bindings resolve to their built-in id so the arming and select-only rules cannot be sidestepped by an alias.</summary>
+    private string Canon(string? actionId)
+    {
+        if (actionId is null) return "";
+        var b = _profile().FindBinding(actionId);
+        return b is { Kind: BindingKinds.Builtin } && b.Parameters.TryGetValue("builtin", out var bid) ? bid : actionId;
+    }
+
+    private Dictionary<string, string> PrepareArgs(string id, IReadOnlyDictionary<string, string>? args)
+    {
+        var a = args is null ? new Dictionary<string, string>() : new Dictionary<string, string>(args);
+        var canon = Canon(id);
+        // MasterShell actions act on the transaction the owner selected, never on whatever is newest.
+        if (canon.StartsWith("mastershell.", StringComparison.Ordinal) && canon != BuiltinIds.MasterShellCapture && !a.ContainsKey("transactionId"))
+        {
+            lock (_gate) if (_selectedTx is { } tid) a["transactionId"] = tid;
         }
-        if (id.StartsWith("catcher.", StringComparison.Ordinal) || id.StartsWith("workspace.", StringComparison.Ordinal) || id.StartsWith("forge.", StringComparison.Ordinal))
+        if (canon.StartsWith("catcher.", StringComparison.Ordinal) || canon.StartsWith("workspace.", StringComparison.Ordinal) || canon.StartsWith("forge.", StringComparison.Ordinal))
         {
             lock (_gate)
                 if (_selected is { } sel2 && _currentArgs.TryGetValue(sel2, out var sa2)) foreach (var kv in sa2) a.TryAdd(kv.Key, kv.Value);
         }
+        return a;
+    }
+
+    private async Task<InvocationResult> InvokeNowAsync(string id, Dictionary<string, string> a, InvocationSource source)
+    {
         InvocationResult result;
         try { result = await _invoker.InvokeAsync(new InvocationRequest(id, source, a, null), CancellationToken.None).ConfigureAwait(false); }
         catch (Exception ex) { _diag.Record(DiagnosticLevel.Warning, "projection", "projection.invoke-failed", $"{id}: {ex.GetType().Name}"); result = new InvocationResult(id, InvocationOutcome.Failed, ex.Message, null, null); }
@@ -420,25 +507,27 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
             InvocationOutcome.NeedsReview or InvocationOutcome.Staged => (LiveState.NeedsReview, "REV"),
             _ => (LiveState.Offline, (string?)null),
         };
+        var canon = Canon(id);
         // Staged tiles take their state from the transaction itself, so run results never overlay every staged tile.
-        if (id is not (BuiltinIds.MasterShellRun or "catcher.item" or "workspace.item" or "forge.transform")) lock (_gate) _overlay[id] = (state, badge);
+        if (canon is not (BuiltinIds.MasterShellRun or "catcher.item" or "workspace.item" or "forge.transform")) lock (_gate) _overlay[id] = (state, badge);
         _bus.Publish("invocation", new { actionId = id, outcome = result.Outcome, result.Message, result.TransactionId });
 
-        if (result.TransactionId is not null && result.Outcome is InvocationOutcome.Staged or InvocationOutcome.NeedsReview && id == BuiltinIds.MasterShellCapture)
+        if (result.TransactionId is not null && result.Outcome is InvocationOutcome.Staged or InvocationOutcome.NeedsReview && canon == BuiltinIds.MasterShellCapture)
         {
             bool has; lock (_gate) has = _dynamic.ContainsKey(MasterShellView.ViewId);
             if (has) { await ShowViewAsync(MasterShellView.ViewId, true, CancellationToken.None).ConfigureAwait(false); SelectTransaction(result.TransactionId); }
             _bus.Publish("review.requested", new { transactionId = result.TransactionId });
             try { ReviewRequested?.Invoke(this, result.TransactionId); } catch { }
         }
-        await RenderAsync(CancellationToken.None).ConfigureAwait(false);
+        RequestRender();
+        return result;
     }
 
     private void SelectTransaction(string txId)
     {
         lock (_gate)
             foreach (var kv in _currentArgs)
-                if (kv.Value.GetValueOrDefault("transactionId") == txId) { _selected = kv.Key; break; }
+                if (kv.Value.GetValueOrDefault("transactionId") == txId) { _selected = kv.Key; _selectedTx = txId; break; }
     }
 
     private async Task PageAsync(int delta)
@@ -451,7 +540,8 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
             var idx = views.FindIndex(v => v.ViewId == _stack[^1]);
             target = views[((idx < 0 ? 0 : idx) + delta + views.Count) % views.Count].ViewId;
         }
-        await ShowViewAsync(target, false, CancellationToken.None).ConfigureAwait(false);
+        _ = ShowViewAsync(target, false, CancellationToken.None);
+        await Task.CompletedTask;
     }
 
     private async Task MoveAsync(int magnitude)
@@ -467,14 +557,17 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
             if (pos < 0 && _selected is not null) pos = 0;
             pos = (((pos + step) % live.Count) + live.Count) % live.Count;
             _selected = live[pos]; // rotation only moves selection
+            if (_currentArgs.GetValueOrDefault(live[pos])?.GetValueOrDefault("transactionId") is { } mtx) _selectedTx = mtx;
         }
-        await RenderAsync(CancellationToken.None).ConfigureAwait(false);
+        RequestRender();
+        await Task.CompletedTask;
     }
 
     private Task ToggleScopeAsync()
     {
         lock (_gate) _scope = _scope == NavScope.Tiles ? NavScope.Views : NavScope.Tiles;
-        return RenderAsync(CancellationToken.None);
+        RequestRender();
+        return Task.CompletedTask;
     }
 
     private static DeviceKind? DeviceKindOf(GestureEvent g) => g.Controls.Count == 0 ? null : g.Controls[0].Kind is ControlKind.LcdKey or ControlKind.PageKey ? DeviceKind.Keypad : DeviceKind.Dialpad;
@@ -526,9 +619,13 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
 
     private bool IsSelectOnly(SlotAssignment slot)
     {
-        if (slot.ActionId is BuiltinIds.MasterShellRun or "catcher.item" or "workspace.item") return true;
-        var a = _profile().FindAction(slot.ActionId!);
-        return a is not null && a.Confirmation is Confirmations.Approve or Confirmations.TypedConfirmation;
+        var canon = Canon(slot.ActionId);
+        if (canon is BuiltinIds.MasterShellRun or "catcher.item" or "workspace.item") return true;
+        var profile = _profile();
+        var a = profile.FindAction(slot.ActionId!);
+        if (a is not null) return a.Confirmation is Confirmations.Approve or Confirmations.TypedConfirmation;
+        var rc = profile.FindRecipe(slot.ActionId!);
+        return rc is not null && (rc.Confirmation is Confirmations.Approve or Confirmations.TypedConfirmation || rc.Risk != Risks.Read);
     }
 
     public ProjectionPreview RenderPreview()
@@ -563,31 +660,89 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
         return caps is { TilePixelWidth: > 0, TilePixelHeight: > 0 } ? (caps.TilePixelWidth, caps.TilePixelHeight) : (90, 90);
     }
 
-    public async Task RenderAsync(CancellationToken ct)
+    /// <summary>Requests a render and returns the task of the render owner. Callers on the gesture path ignore it (they never wait for a device).</summary>
+    public Task RenderAsync(CancellationToken ct)
     {
-        string? deviceId = _hw.Devices.FirstOrDefault(d => d.Identity.Kind == DeviceKind.Keypad && d.State == ConnectionState.Claimed)?.Identity.DeviceId;
-        RenderBatch? batch = null;
+        var t = RequestRender();
+        return ct.CanBeCanceled ? t.WaitAsync(ct) : t;
+    }
+
+    private Task RequestRender()
+    {
         lock (_gate)
         {
-            var preview = PreviewLocked(out var hw);
-            if (deviceId is not null)
+            _renderPending = true;
+            if (!_renderRunning) { _renderRunning = true; _renderTask = Task.Run(RenderLoopAsync); }
+            return _renderTask;
+        }
+    }
+
+    private async Task RenderLoopAsync()
+    {
+        while (true)
+        {
+            string? deviceId = null;
+            try
             {
-                var cmds = new List<RenderCommand> { new BrightnessSet(hw.Brightness) };
-                foreach (var t in preview.Tiles)
+                RenderBatch? batch = null; Action? commit = null;
+                lock (_gate)
                 {
-                    cmds.Add(new TileRender(t.Index, t.Image));
-                    var glow = hw.EdgeGlowEnabled && t.Slot.State != LiveState.Idle && (t.Slot.ActionId is not null || t.Slot.Label is not null);
-                    cmds.Add(new EdgeGlow(t.Index, glow ? TileRenderer.AccentColor(t.Slot.State) : new Rgb(0, 0, 0), glow ? 3 : 0));
+                    if (!_renderPending) { _renderRunning = false; return; }
+                    _renderPending = false;
+                    deviceId = _hw.Devices.FirstOrDefault(d => d.Identity.Kind == DeviceKind.Keypad && d.State == ConnectionState.Claimed)?.Identity.DeviceId;
+                    var preview = PreviewLocked(out var hw);
+                    if (deviceId is not null) batch = BuildBatchLocked(deviceId, preview, hw, out commit);
                 }
-                batch = new RenderBatch(deviceId, ++_generation, cmds, true);
+                _bus.Publish("hardware.changed");
+                if (batch is null) continue;
+                var res = await _hw.RenderAsync(batch, CancellationToken.None).ConfigureAwait(false);
+                lock (_gate)
+                {
+                    if (res.Outcome is RenderOutcome.Acknowledged or RenderOutcome.SubmittedUnacknowledged) commit?.Invoke();
+                    else _lastSent.Remove(deviceId!); // superseded or failed: the device contents are unknown, so the next render is full
+                }
+            }
+            catch (Exception ex)
+            {
+                if (deviceId is not null) lock (_gate) _lastSent.Remove(deviceId);
+                _diag.Record(DiagnosticLevel.Warning, "projection", "projection.render-failed", ex.GetType().Name, "repaint-hardware");
             }
         }
-        _bus.Publish("hardware.changed");
-        if (batch is null) return;
-        try { await _hw.RenderAsync(batch, ct).ConfigureAwait(false); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+    }
+
+    /// <summary>
+    /// Full batch for a first paint, a (re)claimed device or a view change (one atomic grid update); otherwise only what changed
+    /// since the last acknowledged send: brightness only when it changes, tiles and glows only when their pixels or colours differ.
+    /// Returns null when nothing changed.
+    /// </summary>
+    private RenderBatch? BuildBatchLocked(string deviceId, ProjectionPreview preview, HardwareProfile hw, out Action? commit)
+    {
+        _lastSent.TryGetValue(deviceId, out var last);
+        var full = last is null || last.ViewId != preview.ViewId;
+        var cmds = new List<RenderCommand>();
+        var newTiles = new Dictionary<int, byte[]>();
+        var newGlows = new Dictionary<int, (Rgb Color, int Width)>();
+        if (full || last!.Brightness != hw.Brightness) cmds.Add(new BrightnessSet(hw.Brightness));
+        foreach (var t in preview.Tiles)
         {
-            _diag.Record(DiagnosticLevel.Warning, "projection", "projection.render-failed", ex.GetType().Name, "repaint-hardware");
+            var glowOn = hw.EdgeGlowEnabled && t.Slot.State != LiveState.Idle && (t.Slot.ActionId is not null || t.Slot.Label is not null);
+            var glow = (glowOn ? TileRenderer.AccentColor(t.Slot.State) : new Rgb(0, 0, 0), glowOn ? 3 : 0);
+            if (full || !last!.Tiles.TryGetValue(t.Index, out var prev) || !prev.AsSpan().SequenceEqual(t.Image.Bgra))
+                cmds.Add(new TileRender(t.Index, t.Image));
+            newTiles[t.Index] = t.Image.Bgra;
+            if (full || !last!.Glows.TryGetValue(t.Index, out var pg) || pg != glow)
+                cmds.Add(new EdgeGlow(t.Index, glow.Item1, glow.Item2));
+            newGlows[t.Index] = glow;
         }
+        var viewId = preview.ViewId; var brightness = hw.Brightness;
+        commit = () =>
+        {
+            var ls = new LastSent { ViewId = viewId, Brightness = brightness };
+            foreach (var kv in newTiles) ls.Tiles[kv.Key] = kv.Value;
+            foreach (var kv in newGlows) ls.Glows[kv.Key] = kv.Value;
+            _lastSent[deviceId] = ls;
+        };
+        if (cmds.Count == 0) { commit(); commit = null; return null; }
+        return new RenderBatch(deviceId, ++_generation, cmds, true);
     }
 }

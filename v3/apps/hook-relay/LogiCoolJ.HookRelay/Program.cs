@@ -34,6 +34,7 @@ public static class Program
         if (ev is null) return;
         var transcript = Str("transcript_path");
 
+        var ancestors = Ancestors();
         var record = new Dictionary<string, object?>
         {
             ["schema"] = 1,
@@ -46,7 +47,8 @@ public static class Program
             ["agentId"] = Str("agent_id"),
             // No message, prompt, transcript or command text is ever copied: metadata only.
             ["turnKey"] = TurnKey(transcript, Str("session_id"), Str("prompt_id")),
-            ["ancestorPids"] = Ancestors(),
+            ["ancestorPids"] = ancestors,
+            ["ancestorStartTicks"] = ancestors.Select(StartTicks).ToArray(),
             ["receivedAt"] = DateTimeOffset.UtcNow.ToString("O"),
         };
 
@@ -97,6 +99,13 @@ public static class Program
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32FirstW(IntPtr snap, ref PROCESSENTRY32 e);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32NextW(IntPtr snap, ref PROCESSENTRY32 e);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+
+    /// <summary>Process start time (UTC ticks) so the engine can tell a recycled process id from the real ancestor; 0 when unknown.</summary>
+    private static long StartTicks(int pid)
+    {
+        try { using var p = Process.GetProcessById(pid); return p.StartTime.ToUniversalTime().Ticks; }
+        catch { return 0; }
+    }
 
     private static int[] Ancestors()
     {

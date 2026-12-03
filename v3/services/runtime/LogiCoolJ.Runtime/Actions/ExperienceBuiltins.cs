@@ -82,7 +82,14 @@ public sealed class ExperienceBuiltins
     {
         var templateId = p.GetValueOrDefault("templateId");
         if (templateId is null) return R(q, InvocationOutcome.Failed, "Choose a template.");
-        var text = p.GetValueOrDefault("text") ?? _clipboard.GetText();
+        string? text;
+        try
+        {
+            text = p.GetValueOrDefault("text") ?? _clipboard.GetText();
+            // The clipboard may already hold the previous result of this transform: use the original, never re-transform our own output.
+            if (p.GetValueOrDefault("text") is null && _forge.Current is { } prev && text == prev.OutputText && prev.OutputText != prev.OriginalText) text = prev.OriginalText;
+        }
+        catch (ClipboardBusyException) { return R(q, InvocationOutcome.Failed, "The clipboard is busy (another app is using it). Try again in a moment."); }
         if (string.IsNullOrWhiteSpace(text)) return R(q, InvocationOutcome.Failed, "The clipboard has no text to transform.");
         try
         {

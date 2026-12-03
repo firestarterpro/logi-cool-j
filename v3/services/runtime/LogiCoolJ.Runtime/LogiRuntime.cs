@@ -94,7 +94,7 @@ public sealed class LogiRuntime : IAsyncDisposable
         new MasterShellBuiltins(Context, Staging, () => Profile.Current, Clipboard, Diagnostics).Register(Builtins);
         Hardware = options.Hardware;
         Projection = new HardwareProjection(Hardware, () => Profile.Current, Invoker, Staging, Time, Diagnostics, Events);
-        Projection.RegisterDynamicView(MasterShellView.ViewId, () => MasterShellView.Build(Staging));
+        Projection.RegisterDynamicView(MasterShellView.ViewId, () => MasterShellView.Build(Staging, Privacy));
         Completion = new CompletionEngine(Root, Projects, Context, () => Profile.Current, Privacy, Diagnostics, Events, Time, HistoryLog);
         Workspaces = new WorkspaceManager(() => Profile.Current, windows, Launcher, Diagnostics, Events, Time);
         Forge = new ForgeEngine(Privacy, new JsonlLog(Path.Combine(Root.History, "forge.jsonl")), Time);
@@ -104,6 +104,7 @@ public sealed class LogiRuntime : IAsyncDisposable
         Projection.RegisterDynamicView(ViewIds.Forge, () => ForgeView.Build(Forge, forgeState));
         new ExperienceBuiltins(Completion, Workspaces, Forge, forgeState, Clipboard, () => Profile.Current, () => Projection, Context).Register(Builtins);
         Completion.Changed += (_, _) => UpdateCatcherAlert();
+        Projection.ViewChanged += (_, _) => RefreshSuggestions();
         Recovery = new RecoveryCatalog();
         RegisterRecovery();
         Profile.Reloaded += (_, _) => OnProfileReloaded();
@@ -119,6 +120,21 @@ public sealed class LogiRuntime : IAsyncDisposable
             _ownerPatternsSource = src;
         }
         return _ownerPatterns;
+    }
+
+    /// <summary>Fills Suggestion slots from the current context on a deliberate trigger (a view being shown). No polling.</summary>
+    private void RefreshSuggestions()
+    {
+        if (!Projection.CurrentView.Slots.Any(s => s.Role == SlotRole.Suggestion)) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var snap = await Context.CaptureAsync(new ContextCaptureOptions(false, false, null), CancellationToken.None).ConfigureAwait(false);
+                await Projection.SetSuggestionsAsync(SuggestionEngine.Rank(snap, Profile.Current.Actions, 9), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) { Diagnostics.Record(DiagnosticLevel.Warning, "projection", "projection.suggestions-failed", ex.GetType().Name); }
+        });
     }
 
     private void UpdateCatcherAlert()
@@ -146,7 +162,16 @@ public sealed class LogiRuntime : IAsyncDisposable
     {
         Recovery.Register(new("reload-profile", "Reload profile", "Re-read the JSON profile files and re-validate them."), ct => { Profile.Load(); return Task.FromResult($"Profile reloaded; {Profile.Current.Issues.Count(i => i.Severity != "info")} issue(s)."); });
         Recovery.Register(new("repaint-hardware", "Repaint devices", "Render the current view again."), async ct => { await Projection.RenderAsync(ct); return "Repainted."; });
-        Recovery.Register(new("reconnect-hardware", "Reconnect devices", "Release the devices and discover them again."), async ct => { await Hardware.StopAsync(ct); await Hardware.StartAsync(ct); await Projection.RenderAsync(ct); return "Devices reconnected."; });
+        Recovery.Register(new("reconnect-hardware", "Reconnect devices", "Release the devices and discover them again."), async ct =>
+        {
+            // Same guard as Take over: a reconnect after a hand back must not claim devices while Logitech software runs.
+            if (Hardware is SwitchableHardware sw && sw.Active is not LogiCoolJ.Contracts.Hardware.IHardwareSimulator && sw.StartGuard?.Invoke() is { } refusal) return refusal;
+            await Hardware.StopAsync(ct);
+            try { await Hardware.StartAsync(ct); }
+            catch (InvalidOperationException ex) { return ex.Message; }
+            await Projection.RenderAsync(ct);
+            return "Devices reconnected.";
+        });
         Recovery.Register(new("release-hardware", "Hand back to Logitech", "Release device handles so Logitech Options+ can reclaim them."), async ct => { await Hardware.StopAsync(ct); return "Devices released."; });
         Recovery.Register(new("check-providers", "Check providers", "Run a health check on every provider."), async ct => { var h = await Providers.CheckAllAsync(ct); return $"{h.Count} provider(s) checked."; });
         Recovery.Register(new("expire-stale-staging", "Expire stale staging", "Mark expired staging items as expired."), ct => Task.FromResult($"{Staging.List().Count(t => t.State == StagingState.Expired)} expired item(s)."));
@@ -178,6 +203,9 @@ public sealed class LogiRuntime : IAsyncDisposable
     {
         Completion.Dispose();
         Projection.Dispose();
+        // No orphaned children: cancel running commands (ProcessRunner kills the process tree) and give them a moment to unwind.
+        Staging.CancelAll();
+        for (var i = 0; i < 20 && Staging.RunningCount > 0; i++) await Task.Delay(100).ConfigureAwait(false);
         try { await Hardware.StopAsync(CancellationToken.None).ConfigureAwait(false); } catch { }
         await Hardware.DisposeAsync().ConfigureAwait(false);
     }

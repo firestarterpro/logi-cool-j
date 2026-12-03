@@ -13,7 +13,7 @@ public class RenderTests
     {
         await using var rig = await Rig.CreateAsync();
         await rig.Rt.Projection.WhenIdleAsync();
-        var batch = rig.Sim.Rendered.Last(b => b.DeviceId == MinimalSimulator.KeypadId);
+        var batch = rig.Sim.Rendered.First(b => b.DeviceId == MinimalSimulator.KeypadId); // first paint is the full grid
         Assert.True(batch.Atomic);
         Assert.Equal(9, batch.Commands.OfType<TileRender>().Count());
         Assert.Equal(9, batch.Commands.OfType<EdgeGlow>().Count());

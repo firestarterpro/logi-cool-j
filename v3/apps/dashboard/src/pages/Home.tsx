@@ -53,7 +53,10 @@ export function Home(_: PageProps) {
       <Card title="Offline status">
         <KV k="Mode"><Chip kind={s.offline ? 'ok' : 'warn'}>{s.offline ? 'offline-capable' : 'network on'}</Chip></KV>
         <p class="muted">{s.networkPolicy}</p>
-        <KV k="Data root"><code>{s.dataRoot}</code></KV>
+        <KV k="Data root"><code data-testid="data-root">{s.dataRoot}</code></KV>
+        {s.dataRootInfo?.warning ? <p class="note warn" data-testid="data-root-warning">{s.dataRootInfo.warning}</p> : null}
+        {s.dataRootInfo && s.dataRootInfo.mirrorInboxes.length > 0
+          ? <KV k="Also reading"><span class="muted small">{s.dataRootInfo.mirrorInboxes.length} packaged-app inbox mirror(s) for completion events</span></KV> : null}
       </Card>
       <Card title="Last completions" actions={<a class="btn" href="#/completion">Open Catcher</a>}>
         {!done.data || done.data.items.length === 0 ? <Empty>Nothing waiting.</Empty> : done.data.items.slice(0, 4).map((i) => (
