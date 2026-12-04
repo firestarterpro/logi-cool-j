@@ -34,6 +34,13 @@ Branch: `v1/integration` (draft PR #11). Owner-specific config and device eviden
 - Earlier next step (done): review `v3/docs/LIFT_GESTURE_ASSESSMENT.md` (HID++ listen-only Stage A). Only after approval: implement
   `LiftGestureSource` reading 0x1B04 diverted-button and raw-XY events from the shared FF43 collection, feeding `RemapEngine`.
 
+## Queued next item (owner request 2026-12-04, not started)
+After the Lift gesture reader is confirmed working in real use: add an owner-confirmed action in Logi Cool J to stop the Logitech
+processes (Options+ agent, LogiPluginService) and keep them from restarting. Reason: the Dialpad sleeps, then reconnects to
+LogiPluginService on wake. This overrides the "never stop Logitech services" rule **only** through an explicit owner
+confirmation prompt (stating that Logitech-dependent keyboard/mouse presets stop), with a clear, one-click restore path
+(restart services/processes, restore their startup state) and a status line showing which mode is active. Never automatic.
+
 ## Rules that matter here
 - Build with `--disable-build-servers -nodeReuse:false`, then `dotnet build-server shutdown`.
 - Owner installs run from a normal PowerShell window: `v3/tools/Install-LogiCoolJ-App.ps1` (the Claude desktop app redirects AppData).
