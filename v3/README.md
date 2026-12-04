@@ -87,3 +87,13 @@ The v2 plugin and Options+ remain installed. Use **Hand back to Logitech**, or q
 ## Known limits
 
 Sleep/wake re-acquire is not yet proven on real hardware. Full-canvas LCD updates are limited by the device (about 1 frame in 10 to 20 misses its acknowledgement and costs a timeout). Details: `services/hardware/README.md`.
+
+## Install the desktop app (daily use)
+
+From a normal PowerShell window (not from inside a packaged app such as the Claude desktop app):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .3	ools\Install-LogiCoolJ-App.ps1
+```
+
+It builds the Dashboard, publishes the host to `%LOCALAPPDATA%\LogiCoolJpp` (an older install is renamed, never deleted), adds a Start Menu shortcut "Logi Cool J" and starts the app. It does not touch the profile, the hook relay or any data folder. Re-run it after pulling updates (quit the app from its tray icon first).
