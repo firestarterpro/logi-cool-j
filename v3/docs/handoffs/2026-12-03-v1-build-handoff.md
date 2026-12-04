@@ -34,3 +34,10 @@ Branch: `v1/integration` (9 commits over `master`). Stopping point: v1 implement
 | Untracked `REDO_SUMMARY.md`, `REDO_SUGGESTIONS.md` | Redo proposals written before the v1 lock; superseded by it. |
 | v2 "Run Script" key | Legacy until MasterShell is proven; runs the focused script without review. Keep as an unbound labelled legacy tile, retire after checks 8 to 15. |
 | Ref Drafts entries in v2 layouts | No longer used. |
+
+## Update 2026-12-04: owner install
+
+- The owner ran the private installer (data root, hook relay, profile): SUCCESS.
+- The first app-installer runs found an empty publish folder. Cause: MSBuild worker nodes left running by builds inside the packaged Claude desktop app were reused by the owner's `dotnet publish`, so the copy ran under MSIX AppData virtualization and landed in the app's private package folder. Fix: both installers publish with `--disable-build-servers -nodeReuse:false`; agent sessions shut build servers down after building.
+- App install: SUCCESS. Start Menu shortcut "Logi Cool J"; the app launched.
+- Next: the opt-in hardware tests (`V1_OWNER_CHECKLIST.md`), then the owner's Fable decision.

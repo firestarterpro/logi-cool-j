@@ -12,6 +12,8 @@ General rollback for any hardware problem: quit the host (tray, Quit), reopen Lo
 4. Build once: `dotnet build v3\LogiCoolJ.V3.sln` after `npm ci && npm run build` in `v3\apps\dashboard`.
 5. Start the host: `dotnet run --project v3\apps\host\LogiCoolJ.Host`. Expected: the Dashboard window opens and a tray icon appears. With Options+ running, the host starts in simulator mode and says why; close Options+ and use **Take over** for the real devices.
 
+> Status 2026-12-04: one-time setup done by the owner. The private installer succeeded (data root, hook relay, profile) and the app installer succeeded (app in the data root's `app` folder, Start Menu shortcut "Logi Cool J", app launched). Next: the opt-in hardware tests, then the real-use checks.
+
 ## B. Physical tests still required
 
 ### B1. Hardware suite (close Options+ first, reopen after)
