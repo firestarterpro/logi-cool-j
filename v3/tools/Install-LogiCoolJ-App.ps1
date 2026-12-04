@@ -49,7 +49,7 @@ $RepoV3 = Split-Path -Parent $PSScriptRoot
         "dotnet: $dotnet" | Out-File -FilePath $log -Encoding utf8
         (& $dotnet --version 2>&1) | Out-File -FilePath $log -Append -Encoding utf8
         $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        $r = & $dotnet publish "$proj" -c Release -o "$new" -nologo -v minimal 2>&1 | ForEach-Object { "$_" }
+        $r = & $dotnet publish "$proj" -c Release -o "$new" -nologo -v minimal --disable-build-servers -nodeReuse:false 2>&1 | ForEach-Object { "$_" }
         $code = $LASTEXITCODE
         $ErrorActionPreference = $prev
         $r | Out-File -FilePath $log -Append -Encoding utf8
