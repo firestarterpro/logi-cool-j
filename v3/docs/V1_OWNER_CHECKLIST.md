@@ -1,0 +1,73 @@
+# V1 Owner Checklist
+
+Everything here needs a person and real devices. Software tests (simulator, synthetic data) are already done. Tick a test only after you saw the expected result. If a test fails, note which step, then use its rollback.
+
+General rollback for any hardware problem: quit the host (tray, Quit), reopen Logitech Options+. If a Keypad page key stays silent afterwards, unplug and replug the Keypad once. If the Dialpad stops responding, turn it off and on.
+
+## A. One-time setup
+
+1. Open a normal PowerShell window (Start menu), not a terminal inside a packaged app such as the Claude desktop app. Reason: processes started by a packaged (MSIX) app have their `%LOCALAPPDATA%` writes redirected into the app's private package folder, so the host would read and write a different data root than the one setup created.
+2. Run the private installer from the private repository (`Install-LogiCoolJ.ps1`). It creates the data root folders, publishes the hook relay into `bin`, installs the private profile (an existing profile is renamed, not deleted), runs a relay smoke test and copies a summary to the clipboard. Expected: "Result: SUCCESS" and "Relay smoke test: OK". Rollback: rename the new `profile` folder back from the `profile.previous-<timestamp>` copy.
+3. Confirm the Claude Code hook entries (Stop, Notification, StopFailure) point at the installed relay. Your Claude Code `settings.json` is edited by hand or by the private setup notes, never by Logi Cool J. Rollback: restore the dated backup of `settings.json`.
+4. Build once: `dotnet build v3\LogiCoolJ.V3.sln` after `npm ci && npm run build` in `v3\apps\dashboard`.
+5. Start the host: `dotnet run --project v3\apps\host\LogiCoolJ.Host`. Expected: the Dashboard window opens and a tray icon appears. With Options+ running, the host starts in simulator mode and says why; close Options+ and use **Take over** for the real devices.
+
+## B. Physical tests still required
+
+### B1. Hardware suite (close Options+ first, reopen after)
+
+Set once per window: `$env:LOGICOOLJ_HARDWARE_TESTS = '1'`, then run each with `dotnet test v3\services\hardware\LogiCoolJ.Hardware.HardwareTests\LogiCoolJ.Hardware.HardwareTests.csproj --filter <name>`. Remove the variable afterwards (`Remove-Item Env:LOGICOOLJ_HARDWARE_TESTS`).
+
+| # | Filter | Steps | Expected | Rollback |
+|---|---|---|---|---|
+| 1 | `Enumerate_lists` | Run it. Nothing to press. | Output lists Keypad collections (3 or more) and Dialpad collections, plus any running Logitech processes. Passes. | None (metadata handles only). |
+| 2 | `Keypad_claim_and_release` | Run it. | Claim notes print; release report has no "DIFFERS" and no "failed". | Reopen Options+. |
+| 3 | `Keypad_paints_one_tile` | Run it and watch the Keypad. | Center tile (index 4) turns orange; outcome Acknowledged or SubmittedUnacknowledged. | Tile stays until Options+ repaints on reopen. |
+| 4 | `Keypad_brightness` | Run it and watch brightness. | Dims to 40 for half a second, then returns to the original level. Passes. | Release restores the original (or 100). |
+| 5 | `Page_keys_report` | Run it; when the output says PRESS, press both page keys within 20 s. | Both keys detected; release report contains "read-back matches". | Release rewrites the original reporting flags. If a page key is silent later, replug the Keypad. |
+| 6 | `Dialpad_dial_roller` | Run it; within 25 s turn the dial, roll the roller, press a corner button. | Output lists Dial (required), Roller and Button kinds with deltas; release report prints. | Turn the Dialpad off and on if the dial stops working in Options+. |
+| 7 | `Cold_replug` (optional, interactive) | Run it. When asked, unplug the Keypad USB cable, wait 2 s, replug (60 s budget). Press a page key within 15 s afterwards. | Absent then Claimed; tile 0 repainted; page key reported. | Reopen Options+. |
+
+Already evidenced, no rerun needed: cold replug (USB re-enumeration, page-key divert, repaint; test 7 repeats it through the new service and is optional), Options+ recovery after direct use, plugin-route Dialpad dial callbacks, direct Bluetooth Dialpad input.
+
+### B2. Real-use checks (host running with real devices)
+
+**MasterShell**
+
+8. Staged, not run. Copy a harmless command (for example `Get-Date`) and use Capture. Expected: it appears on the Dashboard as staged with shell, directory and project labels; nothing ran. Rollback: Cancel on the Dashboard.
+9. Edit voids approval. Approve a staged command, then edit its text. Expected: approval is void and a new approval is required. Rollback: Cancel.
+10. Real project directory. Capture while a project folder is the working context. Expected: the shell label and directory shown match the project. Run a harmless command; output is captured and bounded.
+11. Open in terminal. Use it on a staged command. Expected: a terminal opens in the directory and the command text is on the clipboard; it is not typed or run. Rollback: close the terminal, clear the clipboard.
+12. Copy Result. After a run, use Copy Result and paste. Expected: the captured result text.
+13. Return to Source. (a) With the source window still open: it comes forward. (b) With it closed: a clear message, no crash.
+14. Keypad Choose arms, second press runs. On the Keypad, Choose the staged run tile. Expected: the tile shows "Run?" with ARM and edge glow; a second press within 4 seconds runs it. Rollback: let it time out.
+15. Disarm. Arm, then turn the dial (or wait past 4 s). Expected: the tile disarms and nothing runs.
+
+**Ready Workspace**
+
+16. Open a registered workspace. Expected: terminal, editor and listed files open, with a per-item report.
+17. Open it a second time. Expected: existing windows are reused, no duplicates; the report says reused. Rollback: close the extra windows by hand.
+
+**Completion Catcher**
+
+18. Run a real Claude Code turn in a terminal and switch to another window while it works. Expected: when it finishes, the Keypad/Dialpad alert appears without changing the focused window. Use Return to work: the terminal comes forward. Ack clears the alert. Rollback: Ack, or delete files in `inbox\completion`.
+
+**Text Forge**
+
+19. Copy plain text, open Forge, try a few templates (for example Corrected text, Checklist, Sanitized) with the network off. Expected: results appear, the original is kept and Restore original works, route label shows local. The two AI rewrite templates show as disabled.
+
+**Offline and fallback**
+
+20. Offline mode. Turn the network off and use checks 8, 16 and 19. Expected: all work.
+21. Hand back to Logitech. Use Hand back, then reopen Options+. Expected: Options+ controls the Keypad and Dialpad again, page keys and dial work. Rollback: if not, quit the host, replug the Keypad, turn the Dialpad off and on.
+22. Sleep/wake re-acquire (still unproven). With the host in direct mode, sleep the PC for a minute and wake it. Expected: both devices reconnect, the last frame repaints, page keys and dial respond, no key appears stuck. If not, use Reconnect in the tray, then Hand back. Record what failed.
+
+## C. Daily use
+
+- Start the host from a normal window; close Options+ first if you want direct control, then Take over.
+- Check the Dashboard Home for device state and profile load issues (should be none).
+- Capture, review, approve, run; never approve something you did not read.
+- After a Claude Code turn, expect the alert; Ack when done.
+- When finished or before opening Options+: Hand back to Logitech, or quit the host.
+- If anything looks wrong: Diagnostics page, then the tray Reconnect action.
+- Weekly: glance at the `logs` and `inbox\completion` folders for build-up.
