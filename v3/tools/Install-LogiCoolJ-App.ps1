@@ -13,7 +13,7 @@ What it does (never deletes anything):
   4. Starts the app (tray icon + Dashboard window) unless -NoLaunch.
 It does not touch %LOCALAPPDATA%\LogiCoolJ\profile, \bin (hook relay), \inbox or any other data folder.
 #>
-param([switch]$NoLaunch)
+param([switch]$NoLaunch, [switch]$NoShortcut, [string]$TargetRoot = (Join-Path $env:LOCALAPPDATA 'LogiCoolJ'))
 $RepoV3 = Split-Path -Parent $PSScriptRoot
 & {
     $ErrorActionPreference = 'Stop'
@@ -25,7 +25,11 @@ $RepoV3 = Split-Path -Parent $PSScriptRoot
         $running = Get-Process -Name 'LogiCoolJ.Host' -ErrorAction SilentlyContinue
         if ($running) { throw 'Logi Cool J is running. Quit it from its tray icon (Quit), then run this again.' }
 
-        $root = Join-Path $env:LOCALAPPDATA 'LogiCoolJ'
+        $root = $TargetRoot
+        $logDir = Join-Path $root 'logs'
+        if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+        $log = Join-Path $logDir ('install-app-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+        $out.Add("Log: $log")
         $app = Join-Path $root 'app'
         $new = Join-Path $root 'app.new'
         if (Test-Path -LiteralPath $new) { Rename-Item -LiteralPath $new -NewName ("app.new.stale-" + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
@@ -41,10 +45,22 @@ $RepoV3 = Split-Path -Parent $PSScriptRoot
         $out.Add('Dashboard built.')
 
         $proj = Join-Path $RepoV3 'apps\host\LogiCoolJ.Host\LogiCoolJ.Host.csproj'
-        $r = & dotnet publish $proj -c Release -o $new -nologo -v q 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "Publish failed: $($r | Select-Object -Last 8 | Out-String)" }
+        $dotnet = (Get-Command dotnet).Source
+        "dotnet: $dotnet" | Out-File -FilePath $log -Encoding utf8
+        (& $dotnet --version 2>&1) | Out-File -FilePath $log -Append -Encoding utf8
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        $r = & $dotnet publish "$proj" -c Release -o "$new" -nologo -v minimal 2>&1 | ForEach-Object { "$_" }
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = $prev
+        $r | Out-File -FilePath $log -Append -Encoding utf8
+        "exit code: $code" | Out-File -FilePath $log -Append -Encoding utf8
+        if ($code -ne 0) { throw "Publish failed (exit $code). Last lines:`r`n$($r | Select-Object -Last 12 | Out-String)" }
         $exeNew = Join-Path $new 'LogiCoolJ.Host.exe'
-        if (-not (Test-Path -LiteralPath $exeNew)) { throw "Publish produced no exe at $exeNew" }
+        if (-not (Test-Path -LiteralPath $exeNew)) {
+            $found = @(Get-ChildItem -LiteralPath $new -Recurse -Filter 'LogiCoolJ.Host*' -ErrorAction SilentlyContinue | ForEach-Object FullName)
+            $listing = @(Get-ChildItem -LiteralPath $new -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', '
+            throw "Publish produced no exe at $exeNew. Found: $($found -join '; '). Folder contains: $listing. Publish output tail:`r`n$($r | Select-Object -Last 12 | Out-String)"
+        }
         if (-not (Test-Path -LiteralPath (Join-Path $new 'dashboard\index.html'))) { throw 'Published app has no dashboard\index.html.' }
 
         if (Test-Path -LiteralPath $app) {
@@ -56,6 +72,7 @@ $RepoV3 = Split-Path -Parent $PSScriptRoot
         $exe = Join-Path $app 'LogiCoolJ.Host.exe'
         $out.Add("App installed: $exe")
 
+        if (-not $NoShortcut) {
         $programs = [Environment]::GetFolderPath('Programs')
         $lnk = Join-Path $programs 'Logi Cool J.lnk'
         $shell = New-Object -ComObject WScript.Shell
@@ -66,6 +83,7 @@ $RepoV3 = Split-Path -Parent $PSScriptRoot
         $sc.Description = 'Logi Cool J v1 - Keypad/Dialpad runtime and Dashboard'
         $sc.Save()
         $out.Add("Start Menu shortcut: $lnk")
+        }
 
         if (-not $NoLaunch) { Start-Process -FilePath $exe -WorkingDirectory $app; $out.Add('Started Logi Cool J (look for the tray icon and the Dashboard window).') }
         $out.Add('Result: SUCCESS')
