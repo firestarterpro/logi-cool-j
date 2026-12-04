@@ -1,0 +1,26 @@
+{
+  "enabled": false,
+  "killChord": "Ctrl+Alt+Shift+Pause",
+  "remapForeignInjected": false,
+  "layers": [
+    { "id": "nav", "hold": "F13", "tapPassthrough": true }
+  ],
+  "bindings": [
+    { "id": "calc-to-notes", "trigger": "Calculator", "actionId": "example.launch-notes" },
+    { "id": "f9-review-prompt", "trigger": "F9", "actionId": "example.copy-review-prompt" },
+    { "id": "nav-h-home", "trigger": "H", "layer": "nav", "actionId": "input.keys", "arguments": { "keys": "Home" } },
+    { "id": "thumb-select-all", "trigger": "Ctrl+Mouse:X2", "actionId": "input.keys", "arguments": { "keys": "Ctrl+A" } }
+  ],
+  "gestures": [
+    {
+      "id": "thumb-gestures",
+      "button": "Mouse:X1",
+      "thresholdPx": 40,
+      "click": { "actionId": "input.keys", "arguments": { "keys": "Win+V" } },
+      "up": { "actionId": "input.keys", "arguments": { "keys": "Ctrl+C" } },
+      "down": { "actionId": "input.keys", "arguments": { "keys": "Ctrl+V" } },
+      "left": { "actionId": "input.keys", "arguments": { "keys": "Ctrl+A" } },
+      "right": { "actionId": "input.keys", "arguments": { "keys": "Enter" } }
+    }
+  ]
+}

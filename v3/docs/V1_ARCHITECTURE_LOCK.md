@@ -98,3 +98,18 @@ Owner test: the owner's keyboard and mouse presets depend on Logi Plugin Service
 | D21 | Shared LCD access | Diagnostic only (`LOGICOOLJ_LOGITECH_MODE=keep-options`). Never the production ownership model unless sustained testing proves display ownership, event routing and recovery are deterministic. | Two writers to one display and one input stream is not deterministic. |
 
 The capability difference between the modes is documented in `HARDWARE_MODES.md`. The Dashboard always shows the current mode, who owns the devices, and the capabilities available in that mode.
+
+## Addendum 2026-12-04 (later): first-party keyboard and mouse layer (director decision)
+
+Evidence: a read-only HID++ inventory of the owner's MX Keys and Lift (private repo, `evidence/input-layer-2026-12-04/`) showed
+Options+ implements the owner's keyboard/mouse customisations by diverting controls on the device with `REPROG_CONTROLS_V4`
+(the Lift's buttons with raw-XY capture for gestures; the MX Keys F-row and special keys). Details: `INPUT_LAYER.md`.
+
+| # | Decision | Choice | Why |
+|---|---|---|---|
+| D22 | MX Keys path | Windows low-level keyboard hook + `SendInput`, in-process on a dedicated hook thread, controls migrated one by one off Options+. | Once Options+ stops diverting a key it reaches Windows as an ordinary key or consumer usage the hook can see and consume. No device writes, nothing to restore if Logi Cool J dies. Rust/native service rejected: the existing C# host solves it. |
+| D23 | Lift path | Same hook: a gesture button freezes the pointer while held and resolves click/up/down/left/right to actions. | Reproduces the owner's gesture-button vocabulary without device writes. HID++ raw-XY diversion is the alternative; it leaves a dead button if the process dies and doubles actions while Options+ also listens, so it is kept as a later, opt-in source. |
+| D24 | Action path | Triggers name action ids and go through `ActionInvoker` (`InvocationSource.Keyboard`/`Mouse`); keystroke output is the `input.keys` built-in. Config is `input.json` in the existing profile. | One action system and one profile authority. |
+| D25 | Safety | Off by default; kill chord, tray, API, disable file, env var, quit; own-injection tag; held-state release on sleep/lock/disable. | The layer controls the primary keyboard and mouse. |
+| D26 | Creative Console | Unchanged (D10, D17-D21). The input layer never opens the Keypad or Dialpad. | Different transport and purpose. |
+| D27 | HID++ divert source | Designed, not enabled. Needed only for controls Windows cannot see or consume (for example a Lock key that sends Win+L). | Device writes and Options+ conflict need an explicit owner choice. |
