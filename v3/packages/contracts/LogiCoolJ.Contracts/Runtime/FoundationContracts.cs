@@ -129,7 +129,7 @@ public interface ISecretBroker
 
 // ---------- Invocation ----------
 
-public enum InvocationSource { Keypad, Dialpad, Dashboard, Recipe, Routine, Test }
+public enum InvocationSource { Keypad, Dialpad, Dashboard, Recipe, Routine, Test, Keyboard, Mouse }
 
 public sealed record InvocationRequest(string ActionId, InvocationSource Source, IReadOnlyDictionary<string, string>? Arguments, string? ContextSnapshotId);
 

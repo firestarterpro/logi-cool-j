@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- First-party keyboard/mouse control layer (v3/docs/INPUT_LAYER.md). The engine is pure and testable; the Windows folder holds
+       the low-level hooks and SendInput injector. No device is opened and no Logitech software is touched. -->
+  <PropertyGroup><UseWindowsForms>true</UseWindowsForms></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\packages\contracts\LogiCoolJ.Contracts\LogiCoolJ.Contracts.csproj" />
+    <InternalsVisibleTo Include="LogiCoolJ.Input.Tests" />
+  </ItemGroup>
+</Project>
