@@ -40,6 +40,12 @@ processes (Options+ agent, LogiPluginService) and keep them from restarting. Rea
 LogiPluginService on wake. This overrides the "never stop Logitech services" rule **only** through an explicit owner
 confirmation prompt (stating that Logitech-dependent keyboard/mouse presets stop), with a clear, one-click restore path
 (restart services/processes, restore their startup state) and a status line showing which mode is active. Never automatic.
+- Processes: `logioptionsplus`, `logioptionsplus_agent`, `logioptionsplus_appbroker`, `LogiPluginService`, `LogiPluginServiceExt`,
+  `LogiPluginServiceTool`. The agent restarts the plugin service within about 30 s, so it must be stopped too.
+- Shape: Exclusive Mode style (D20). Owner confirms; Logi Cool J keeps them closed while the mode is active; Hand Back restores them
+  (and their startup state). Experience Lab is separately adding Dialpad auto-reconnect after Bluetooth sleep.
+- Note: with Options+ stopped, nothing diverts the Lift Back button, so the Stage A listener sees nothing; this mode needs
+  Stage B (Logi Cool J diverts Back + raw XY itself, restores on exit) for Lift gestures to keep working.
 
 ## Rules that matter here
 - Build with `--disable-build-servers -nodeReuse:false`, then `dotnet build-server shutdown`.
