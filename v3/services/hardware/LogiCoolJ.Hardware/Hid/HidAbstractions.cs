@@ -13,6 +13,8 @@ public enum HidAccess
     ReadWriteShared,
     /// <summary>Exclusive write (Keypad Col03 LCD).</summary>
     WriteExclusive,
+    /// <summary>Shared write (Keypad Col03 LCD while another process keeps a handle open; keep-options mode only).</summary>
+    WriteShared,
 }
 
 /// <summary>An open collection. Reports include the report-id byte as the first byte (Windows convention, as the probes).</summary>

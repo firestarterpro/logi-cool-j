@@ -31,6 +31,9 @@ public sealed class CommitAckWaiter
 /// <summary>MX Creative Keypad over Win32 HID: Col01 (HID++/page keys), Col02 (keys + ACK), Col03 (LCD).</summary>
 public sealed class KeypadAdapter : AdapterBase, IRenderSink
 {
+    /// <summary>True when the LCD collection was opened shared (keep-options mode fallback).</summary>
+    public bool LcdShared { get; private set; }
+
     public static readonly TimeSpan DefaultAckTimeout = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan WriteTimeout = TimeSpan.FromMilliseconds(2500);
     public const int DefaultJpegQuality = 70; // probes: q65-75 gives ~82 fps single tile, ~69 fps full canvas at ~4.3 KB
@@ -87,11 +90,19 @@ public sealed class KeypadAdapter : AdapterBase, IRenderSink
             throw new HardwareClaimException("Keypad collections do not match the expected usages.");
 
         ResetLost();
+        LcdShared = false;
         try
         {
             try
             {
-                _col3 = Provider.Open(i3, HidAccess.WriteExclusive);
+                try { _col3 = Provider.Open(i3, HidAccess.WriteExclusive); }
+                catch (IOException) when (LogitechProcessDetector.KeepOptionsMode)
+                {
+                    // keep-options mode: another process (the Options+ agent) keeps a handle on the LCD collection.
+                    // Fall back to a shared write handle; the Logi Plugin Service, which paints the LCD, must be stopped.
+                    _col3 = Provider.Open(i3, HidAccess.WriteShared);
+                    LcdShared = true;
+                }
                 _col1 = Provider.Open(i1, HidAccess.ReadWriteShared);
                 _col2 = Provider.Open(i2, HidAccess.ReadShared);
             }
@@ -129,7 +140,7 @@ public sealed class KeypadAdapter : AdapterBase, IRenderSink
             }
             else notes.Add("brightness 0x8040 not found");
 
-            ClaimNotes = string.Join("; ", notes);
+            if (LcdShared) notes.Add("LCD opened shared (keep-options)"); ClaimNotes = string.Join("; ", notes);
             _claimed = true;
         }
         catch

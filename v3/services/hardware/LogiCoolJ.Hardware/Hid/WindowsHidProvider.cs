@@ -102,7 +102,7 @@ public sealed class WindowsHidProvider : IHidProvider
             Info = info;
             _access = access;
             _stream = new FileStream(handle, access == HidAccess.ReadShared ? FileAccess.Read
-                : access == HidAccess.WriteExclusive ? FileAccess.Write : FileAccess.ReadWrite, 1, isAsync: true);
+                : access is HidAccess.WriteExclusive or HidAccess.WriteShared ? FileAccess.Write : FileAccess.ReadWrite, 1, isAsync: true);
         }
 
         public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)

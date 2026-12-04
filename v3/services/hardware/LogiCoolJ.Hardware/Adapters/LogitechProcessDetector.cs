@@ -16,6 +16,9 @@ public static class LogitechProcessDetector
             ? KeypadProtocol.LogitechPluginServiceNames
             : KeypadProtocol.LogitechProcessNames;
 
+    public static bool KeepOptionsMode =>
+        string.Equals(Environment.GetEnvironmentVariable("LOGICOOLJ_LOGITECH_MODE"), "keep-options", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>All Logitech processes currently running (for display).</summary>
     public static IReadOnlyList<string> AllRunning() => Find(KeypadProtocol.LogitechProcessNames);
 

@@ -32,7 +32,7 @@ public class HardwareSuite
         var all = new WindowsHidProvider().Enumerate();
         var keypad = all.Where(i => i.VendorId == 0x046D && i.ProductId == 0xC354).Select(i => i.CollectionNumber).OrderBy(n => n).ToList();
         var dialpad = all.Count(i => i.VendorId == 0x046D && i.ProductId == 0xBC00);
-        _out.WriteLine($"keypad collections: {string.Join(",", keypad)}; dialpad collections: {dialpad}; running Logitech: {string.Join(",", LogitechProcessDetector.Running())}");
+        _out.WriteLine($"keypad collections: {string.Join(",", keypad)}; dialpad collections: {dialpad}; running Logitech: {string.Join(",", LogitechProcessDetector.AllRunning())}; blocking: {string.Join(",", LogitechProcessDetector.Running())}; mode: {(LogitechProcessDetector.KeepOptionsMode ? "keep-options" : "strict")}");
         Assert.True(keypad.Count == 0 || keypad.Count >= 3, "Keypad should expose Col01-03.");
     }
 
