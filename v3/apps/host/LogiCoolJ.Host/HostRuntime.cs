@@ -131,10 +131,49 @@ public sealed class HostRuntime : IAsyncDisposable
             },
             (level, msg) => rt.Diagnostics.Record(level switch { "error" => DiagnosticLevel.Error, "warning" => DiagnosticLevel.Warning, _ => DiagnosticLevel.Info }, "input", "input." + level, msg),
             Path.Combine(rt.Root.State, "input-layer.disabled"));
-        _profileReloaded = (_, _) => svc.Reload();
+        _profileReloaded = (_, _) => { svc.Reload(); _ = RebuildReleaseAsync(); };
         rt.Profile.Reloaded += _profileReloaded;
         InputLayer = svc;
+        svc.StatusChanged += () => _ = SyncReleaseAsync();
+        _ = RebuildReleaseAsync();
         svc.Start();
+    }
+
+    private LogiCoolJ.Hardware.Adapters.ControlReleaseService? _release;
+    private readonly SemaphoreSlim _releaseGate = new(1, 1);
+
+    /// <summary>Builds the Logitech control release from input.json (releaseFromLogitech) and syncs it with the layer state.</summary>
+    private async Task RebuildReleaseAsync()
+    {
+        await _releaseGate.WaitAsync();
+        try
+        {
+            if (_release != null) { await _release.DisposeAsync(); _release = null; }
+            var list = new List<LogiCoolJ.Hardware.Adapters.ReleasedControl>();
+            foreach (var r in Runtime.Profile.Current.Input?.ReleaseFromLogitech ?? Array.Empty<LogiCoolJ.Contracts.Input.ReleaseFromLogitech>())
+            {
+                if (!ushort.TryParse(r.ProductId, System.Globalization.NumberStyles.HexNumber, null, out var pid)) continue;
+                foreach (var c in r.Controls)
+                    if (ushort.TryParse(c, System.Globalization.NumberStyles.HexNumber, null, out var cid)) list.Add(new(pid, cid));
+            }
+            if (list.Count == 0) return;
+            _release = new LogiCoolJ.Hardware.Adapters.ControlReleaseService(new LogiCoolJ.Hardware.Hid.WindowsHidProvider(), list,
+                (level, msg) => Runtime.Diagnostics.Record(level == "warning" ? DiagnosticLevel.Warning : DiagnosticLevel.Info, "input", "input.release", msg));
+        }
+        finally { _releaseGate.Release(); }
+        await SyncReleaseAsync();
+    }
+
+    private async Task SyncReleaseAsync()
+    {
+        await _releaseGate.WaitAsync();
+        try
+        {
+            var st = InputLayer?.Status;
+            if (_release != null) await _release.SetActiveAsync(st is { Running: true, Enabled: true });
+        }
+        catch (Exception ex) { Runtime.Diagnostics.Record(DiagnosticLevel.Warning, "input", "input.release", "Logitech control release failed: " + ex.Message); }
+        finally { _releaseGate.Release(); }
     }
 
     private EventHandler? _profileReloaded;
@@ -142,7 +181,8 @@ public sealed class HostRuntime : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (_profileReloaded != null) Runtime.Profile.Reloaded -= _profileReloaded;
-        if (InputLayer != null) await InputLayer.DisposeAsync(); // first: unhook before devices are released
+        if (_release != null) { try { await _release.DisposeAsync(); } catch { } } // hand controls back to Logitech first
+        if (InputLayer != null) await InputLayer.DisposeAsync(); // then unhook, before devices are released
         try { await App.StopAsync(TimeSpan.FromSeconds(3)); } catch { }
         await Runtime.DisposeAsync(); // releases device handles so Options+ can reclaim them
         await App.DisposeAsync();

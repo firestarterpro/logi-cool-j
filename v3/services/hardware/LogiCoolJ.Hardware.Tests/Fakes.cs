@@ -124,6 +124,7 @@ internal sealed class FakeHidProvider : IHidProvider
     {
         if (device is FakeKeypad k) k.Wire(c);
         else if (device is FakeDialpad d) d.Wire(c);
+        else if (device is FakeMouse m) m.Wire(c);
     }
 }
 
@@ -288,4 +289,21 @@ internal sealed class FakeDialpad : HidppFake
         var o = 4; foreach (var cid in cids) { r[o++] = (byte)(cid >> 8); r[o++] = (byte)cid; }
         Find(2)!.Push(r);
     }
+}
+
+/// <summary>A Bluetooth mouse with REPROG_CONTROLS_V4 only (Lift-like), for the control release service.</summary>
+internal sealed class FakeMouse : HidppFake
+{
+    public override ushort[] FeatureIds { get; } = { 0x0001, 0x1B04 };
+    public static HidCollectionInfo[] Infos(string tag = "m") => new[]
+    {
+        new HidCollectionInfo("fake://" + tag + "/col01", 0x046D, 0xB031, 1, 0x0001, 0x0002, 8, 0),
+        new HidCollectionInfo("fake://" + tag + "/col02", 0x046D, 0xB031, 2, 0xFF43, 0x0202, 20, 20),
+    };
+    public void Wire(FakeCollection c)
+    {
+        if (c.Info.CollectionNumber != 2) return;
+        c.OnWrite = req => HandleCommon(c, req);
+    }
+    public void Unplug() { Attached = false; foreach (var col in Collections.ToList()) col.Break(); }
 }

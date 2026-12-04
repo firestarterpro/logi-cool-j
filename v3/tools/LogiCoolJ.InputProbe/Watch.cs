@@ -10,7 +10,13 @@ internal static class Watch
 {
     private static IntPtr _kb, _ms;
     private static readonly Native.HookProc KbProc = KeyboardHook, MsProc = MouseHook;
-    private static long _moves;
+    private static long _moves, _movesShown;
+    private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+    private static string Stamp()
+    {
+        var m = Interlocked.Read(ref _moves); var since = m - _movesShown; _movesShown = m;
+        return $"{Clock.ElapsedMilliseconds,6} ms (+{since} moves)";
+    }
 
     public static int Run(int seconds)
     {
@@ -56,7 +62,7 @@ internal static class Watch
             var dir = (int)wParam is 0x0100 or 0x0104 ? "down" : "up  ";
             var inj = (k.flags & 0x10) != 0 ? " injected" : "";
             var ext = (k.flags & 0x01) != 0 ? " ext" : "";
-            Console.WriteLine($"[ll-key] {dir} vk=0x{k.vkCode:X2} ({(System.Windows.Forms.Keys)k.vkCode}) scan=0x{k.scanCode:X2}{ext}{inj} extra=0x{k.dwExtraInfo.ToInt64():X}");
+            Console.WriteLine($"{Stamp()} [ll-key] {dir} vk=0x{k.vkCode:X2} ({(System.Windows.Forms.Keys)k.vkCode}) scan=0x{k.scanCode:X2}{ext}{inj} extra=0x{k.dwExtraInfo.ToInt64():X}");
         }
         return Native.CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
     }
@@ -79,7 +85,7 @@ internal static class Watch
                     _ => $"msg 0x{m:X4}",
                 };
                 var inj = (s.flags & 0x01) != 0 ? " injected" : "";
-                Console.WriteLine($"[ll-mouse] {name}{inj}");
+                Console.WriteLine($"{Stamp()} [ll-mouse] {name}{inj}");
             }
         }
         return Native.CallNextHookEx(IntPtr.Zero, code, wParam, lParam);

@@ -38,6 +38,48 @@ internal static class Inventory
         return 0;
     }
 
+    /// <summary>
+    /// Explicit owner-run test: clears the divert bit on one control (HID++ setCidReporting, not persistent) so the firmware reports
+    /// it natively again, then re-reads it after 0, 5 and 15 s to see whether other software (Options+) diverts it back.
+    /// Undo: Options+ re-applies its own setting on reconnect/restart, or toggle the button's assignment in Options+.
+    /// </summary>
+    public static async Task<int> UndivertAsync(ushort pid, ushort cid)
+    {
+        var provider = new WindowsHidProvider();
+        var info = provider.Enumerate().FirstOrDefault(i => i.VendorId == 0x046D && i.ProductId == pid && i.UsagePage == 0xFF43 && i.OutputReportLength == 20);
+        if (info == null) { Console.WriteLine($"PID {pid:X4} HID++ collection not found."); return 1; }
+        await using var col = provider.Open(info, HidAccess.ReadWriteShared);
+        var client = new HidppClient((r, t) => col.WriteAsync(r, t).AsTask(), info.OutputReportLength);
+        using var stop = new CancellationTokenSource();
+        var reader = Task.Run(async () =>
+        {
+            var buf = new byte[64];
+            while (!stop.IsCancellationRequested)
+            {
+                int n; try { n = await col.ReadAsync(buf, stop.Token); } catch { return; }
+                if (n > 0) client.TryHandleReport(buf.AsSpan(0, n));
+            }
+        });
+        try
+        {
+            var table = await HidppFeatureTable.LoadAsync(client, Timeout, CancellationToken.None);
+            if (!table.TryGetIndex(Hidpp.FeatureReprog, out var reprog)) { Console.WriteLine("No 0x1B04."); return 1; }
+            async Task<CidReporting> Read() => Hidpp.ParseCidReporting(await client.RequestAsync(reprog, Hidpp.ReprogGetCidReporting, Hidpp.GetCidParams(cid), Timeout, CancellationToken.None, echoBytes: 2));
+            var before = await Read();
+            Console.WriteLine($"before: {ReportingText(before)}");
+            // divert off + dvalid; rawXY off + rvalid (0x20); remap 0 = no change; persist untouched.
+            var flags = (byte)(Hidpp.DivertValidBit | 0x20);
+            await client.RequestAsync(reprog, Hidpp.ReprogSetCidReporting, Hidpp.SetCidReporting(cid, new CidReporting(flags, 0, 0)), Timeout, CancellationToken.None);
+            foreach (var wait in new[] { 0, 5, 15 })
+            {
+                await Task.Delay(TimeSpan.FromSeconds(wait == 0 ? 0 : wait == 5 ? 5 : 10));
+                Console.WriteLine($"after {wait,2} s: {ReportingText(await Read())}");
+            }
+        }
+        finally { stop.Cancel(); await Task.WhenAny(reader, Task.Delay(500)); }
+        return 0;
+    }
+
     private static async Task ProbeAsync(IHidProvider provider, HidCollectionInfo info)
     {
         await using var col = provider.Open(info, HidAccess.ReadWriteShared);

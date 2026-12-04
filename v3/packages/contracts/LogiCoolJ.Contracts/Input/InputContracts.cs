@@ -20,7 +20,18 @@ public sealed record InputProfile
     [JsonPropertyName("layers")] public IReadOnlyList<InputLayerDefinition> Layers { get; init; } = Array.Empty<InputLayerDefinition>();
     [JsonPropertyName("bindings")] public IReadOnlyList<InputBinding> Bindings { get; init; } = Array.Empty<InputBinding>();
     [JsonPropertyName("gestures")] public IReadOnlyList<GestureButtonDefinition> Gestures { get; init; } = Array.Empty<GestureButtonDefinition>();
+
+    /// <summary>
+    /// Controls to take back from Logitech software while the layer is on (HID++ un-divert, re-checked every few seconds,
+    /// handed back when the layer turns off). Needed when Options+ diverts a control and re-injects it as an instant click.
+    /// </summary>
+    [JsonPropertyName("releaseFromLogitech")] public IReadOnlyList<ReleaseFromLogitech> ReleaseFromLogitech { get; init; } = Array.Empty<ReleaseFromLogitech>();
 }
+
+/// <summary>Device product id and REPROG_CONTROLS_V4 control ids, as hex strings (e.g. "B031", ["0053"]).</summary>
+public sealed record ReleaseFromLogitech(
+    [property: JsonPropertyName("productId")] string ProductId,
+    [property: JsonPropertyName("controls")] IReadOnlyList<string> Controls);
 
 /// <summary>A momentary layer: active while <see cref="Hold"/> is held. The hold control is consumed; a lone tap is replayed when <see cref="TapPassthrough"/>.</summary>
 public sealed record InputLayerDefinition(
