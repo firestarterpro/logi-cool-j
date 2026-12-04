@@ -58,6 +58,7 @@ public sealed class ProfileStore
         var hardware = ReadObject<HardwareProfile>(dir, "hardware.json", issues) ?? DefaultHardware();
         var privacy = ReadObject<PrivacySettings>(dir, "privacy.json", issues) ?? new PrivacySettings();
         var settings = ReadObject<RuntimeSettings>(dir, "settings.json", issues, optional: true) ?? new RuntimeSettings();
+        var input = ReadObject<LogiCoolJ.Contracts.Input.InputProfile>(dir, "input.json", issues, optional: true);
 
         try { hardware = NormalizeHardware(hardware, issues); }
         catch (Exception ex) when (ex is NullReferenceException or ArgumentException or InvalidOperationException)
@@ -96,7 +97,7 @@ public sealed class ProfileStore
                 issues.Add(new ProfileIssue("bindings.json", "warning", $"Binding for '{a.Id}' references unknown routine '{rid}'.", a.Id));
         }
 
-        var data = new ProfileData(actions, recipes, bindings, routines, projects, providers, hardware, privacy, settings, issues, DateTimeOffset.UtcNow) { Workspaces = workspaces };
+        var data = new ProfileData(actions, recipes, bindings, routines, projects, providers, hardware, privacy, settings, issues, DateTimeOffset.UtcNow) { Workspaces = workspaces, Input = input };
         lock (_gate) _current = data;
 
         foreach (var i in issues.Where(i => i.Severity != "info"))

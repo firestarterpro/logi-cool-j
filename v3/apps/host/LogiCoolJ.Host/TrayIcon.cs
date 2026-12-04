@@ -8,8 +8,10 @@ public sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
     private readonly Icon _drawn;
+    private readonly ToolStripMenuItem? _inputItem;
+    private readonly ContextMenuStrip _menu;
 
-    public TrayIcon(Action open, Action handBack, Action reconnect, Func<Task> takeOver, Action quit)
+    public TrayIcon(Action open, Action handBack, Action reconnect, Func<Task> takeOver, Action quit, Action<bool>? toggleInput = null)
     {
         using var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
@@ -21,16 +23,37 @@ public sealed class TrayIcon : IDisposable
             for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) g.FillRectangle(fg, 6 + c * 8, 6 + r * 8, 6, 6);
         }
         _drawn = Icon.FromHandle(bmp.GetHicon());
-        var menu = new ContextMenuStrip();
+        var menu = _menu = new ContextMenuStrip();
         menu.Items.Add("Open Dashboard", null, (_, _) => open());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Take over from Logitech (close Options+ first)", null, async (_, _) => await takeOver());
         menu.Items.Add("Hand back to Logitech", null, (_, _) => handBack());
         menu.Items.Add("Reconnect devices", null, (_, _) => reconnect());
         menu.Items.Add(new ToolStripSeparator());
+        if (toggleInput != null)
+        {
+            _inputItem = new ToolStripMenuItem("Keyboard/mouse layer: on") { CheckOnClick = false, Enabled = false };
+            _inputItem.Click += (_, _) => toggleInput(!_inputItem.Checked);
+            menu.Items.Add(_inputItem);
+            menu.Items.Add(new ToolStripSeparator());
+        }
         menu.Items.Add("Quit", null, (_, _) => quit());
         _icon = new NotifyIcon { Icon = _drawn, Text = "Logi Cool J", Visible = true, ContextMenuStrip = menu };
         _icon.DoubleClick += (_, _) => open();
+    }
+
+    /// <summary>Reflects the layer state. Safe from any thread.</summary>
+    public void SetInputState(bool available, bool on, string? note)
+    {
+        if (_inputItem == null) return;
+        void Apply()
+        {
+            _inputItem.Enabled = available;
+            _inputItem.Checked = on;
+            _inputItem.Text = available ? "Keyboard/mouse layer: " + (on ? "on" : "off") : "Keyboard/mouse layer: unavailable";
+            _inputItem.ToolTipText = note ?? "";
+        }
+        if (_menu.IsHandleCreated && _menu.InvokeRequired) _menu.BeginInvoke(Apply); else Apply();
     }
 
     public void Dispose() { _icon.Visible = false; _icon.Dispose(); _drawn.Dispose(); }

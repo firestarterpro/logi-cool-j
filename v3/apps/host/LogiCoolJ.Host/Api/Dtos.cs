@@ -15,6 +15,7 @@ public sealed record InvokeBody(string ActionId, Dictionary<string, string>? Arg
     /// <summary>For typed confirmation: the owner types the action id.</summary>
     public string? TypedPhrase { get; init; }
 }
+public sealed record InputEnabledBody(bool Enabled);
 public sealed record ReviewBody(string ActionId);
 public sealed record ReviewDto(string ActionId, bool Required, bool Typed, string? Nonce, string? Phrase, string Risk, string Confirmation);
 public sealed record CaptureBody(string? ProjectId, string? WorkingDirectory, string? Shell);

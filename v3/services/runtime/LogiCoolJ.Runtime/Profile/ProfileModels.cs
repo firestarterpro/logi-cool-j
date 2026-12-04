@@ -53,6 +53,8 @@ public sealed record ProfileData(
     DateTimeOffset LoadedAt)
 {
     public IReadOnlyList<WorkspaceIntent> Workspaces { get; init; } = Array.Empty<WorkspaceIntent>();
+    /// <summary>Optional input.json (first-party keyboard/mouse layer). Null when absent or malformed.</summary>
+    public LogiCoolJ.Contracts.Input.InputProfile? Input { get; init; }
     public LibraryAction? FindAction(string id) => Actions.FirstOrDefault(a => a.Id == id);
     public LibraryRecipe? FindRecipe(string id) => Recipes.FirstOrDefault(r => r.Id == id);
     public ActionBinding? FindBinding(string actionId) => Bindings.FirstOrDefault(b => b.ActionId == actionId);

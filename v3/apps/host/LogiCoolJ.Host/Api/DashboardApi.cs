@@ -9,6 +9,7 @@ using LogiCoolJ.Runtime.Actions;
 using LogiCoolJ.Runtime.Context;
 using LogiCoolJ.Runtime.Hardware;
 using LogiCoolJ.Host;
+using LogiCoolJ.Input;
 using LogiCoolJ.Runtime.Privacy;
 using LogiCoolJ.Runtime.Profile;
 using LogiCoolJ.Runtime.Staging;
@@ -32,9 +33,11 @@ public sealed class DashboardApi
     private readonly HardwareFactory _factory;
     private string _mode => _hardware.Mode;
     private readonly Action? _shutdown;
+    private readonly Func<InputLayerService?> _input;
 
-    public DashboardApi(LogiRuntime rt, string token, SwitchableHardware hardware, HardwareFactory factory, Action? shutdown)
+    public DashboardApi(LogiRuntime rt, string token, SwitchableHardware hardware, HardwareFactory factory, Action? shutdown, Func<InputLayerService?>? input = null)
     {
+        _input = input ?? (() => null);
         _rt = rt; _token = token; _hardware = hardware; _factory = factory; _shutdown = shutdown;
         _rt.Events.Published += (_, e) => _hub.Broadcast(e.Type, e.At, e.Payload);
         _rt.Diagnostics.Recorded += (_, d) => _hub.Broadcast("diagnostic", d.At, d);
@@ -192,6 +195,14 @@ public sealed class DashboardApi
         api.MapGet("/events", (int? max) => _rt.EventLog.Tail(Math.Clamp(max ?? 100, 1, 500)).Reverse());
         api.MapGet("/diagnostics", () => new DiagnosticsDto(_rt.Diagnostics.Recent(200), _rt.Recovery.List().Cast<object>().ToList(), _rt.Profile.Current.Issues.Where(i => i.Severity != "info").ToList()));
         api.MapPost("/recovery/{id}", async (string id) => Results.Ok(new { message = await _rt.Recovery.RunAsync(id, default) }));
+        api.MapGet("/input/status", () => Results.Json(_input()?.Status ?? new LogiCoolJ.Contracts.Input.InputLayerStatus(
+            _rt.Profile.Current.Input != null, false, false, "Input layer is not running in this host.", 0, 0, Array.Empty<string>(), null, null), Json));
+        api.MapPost("/input/enabled", (InputEnabledBody b) =>
+        {
+            var svc = _input() ?? throw new ArgumentException("Input layer is not running in this host.");
+            svc.SetEnabled(b.Enabled);
+            return Results.Json(svc.Status, Json);
+        });
         api.MapPost("/shutdown", () => { _shutdown?.Invoke(); return Results.Ok(); });
     }
 

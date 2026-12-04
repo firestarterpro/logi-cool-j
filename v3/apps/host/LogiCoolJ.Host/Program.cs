@@ -64,7 +64,17 @@ public static class Program
             handBack: () => _ = host.Runtime.ReleaseHardwareAsync(),
             reconnect: () => _ = host.Runtime.Recovery.RunAsync("reconnect-hardware", default),
             takeOver: async () => { var (ok, msg) = await host.Factory.TakeOverAsync(); System.Windows.MessageBox.Show(msg, "Logi Cool J", System.Windows.MessageBoxButton.OK, ok ? System.Windows.MessageBoxImage.Information : System.Windows.MessageBoxImage.Warning); },
-            quit: () => { window.Quitting = true; app.Dispatcher.Invoke(() => { window.Close(); app.Shutdown(); }); });
+            quit: () => { window.Quitting = true; app.Dispatcher.Invoke(() => { window.Close(); app.Shutdown(); }); },
+            toggleInput: on => host.InputLayer?.SetEnabled(on));
+
+        host.StartInputLayer();
+        void SyncInput()
+        {
+            var st = host.InputLayer!.Status;
+            tray.SetInputState(st.Running, st.Enabled, st.DisabledReason);
+        }
+        host.InputLayer!.StatusChanged += () => app.Dispatcher.BeginInvoke(SyncInput);
+        SyncInput();
 
         host.Runtime.Projection.DashboardRequested += (_, _) => app.Dispatcher.BeginInvoke(window.ShowWithoutActivation);
         host.Runtime.Projection.ReviewRequested += (_, _) => app.Dispatcher.BeginInvoke(window.ShowWithoutActivation);

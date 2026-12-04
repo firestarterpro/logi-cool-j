@@ -1,5 +1,8 @@
 using System.Security.Cryptography;
+using LogiCoolJ.Contracts.Runtime;
 using LogiCoolJ.Host.Api;
+using LogiCoolJ.Input;
+using LogiCoolJ.Input.Windows;
 using LogiCoolJ.Runtime;
 using LogiCoolJ.Runtime.Hardware;
 using LogiCoolJ.Runtime.Storage;
@@ -28,16 +31,19 @@ public sealed class HostRuntime : IAsyncDisposable
     public string HardwareMode => Hardware.Mode;
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public bool DashboardServedByKestrel { get; }
+    public InputLayerService? InputLayer { get; private set; }
+    public IInputInjector Injector { get; }
     public TaskCompletionSource ShutdownRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private HostRuntime(LogiRuntime rt, WebApplication app, string token, int port, SwitchableHardware hw, HardwareFactory factory, bool served)
-    { Runtime = rt; App = app; Token = token; Port = port; Hardware = hw; Factory = factory; DashboardServedByKestrel = served; }
+    private HostRuntime(LogiRuntime rt, WebApplication app, string token, int port, SwitchableHardware hw, HardwareFactory factory, bool served, IInputInjector injector)
+    { Injector = injector; Runtime = rt; App = app; Token = token; Port = port; Hardware = hw; Factory = factory; DashboardServedByKestrel = served; }
 
     public static async Task<HostRuntime> StartAsync(HostOptions opts, DataRoot root)
     {
         var startupLog = new List<string>();
         var factory = new HardwareFactory(m => { lock (startupLog) startupLog.Add(m); });
         var hw = await factory.CreateAsync(opts.Hardware);
+        var injector = new SendInputInjector();
         var rt = new LogiRuntime(new RuntimeOptions { DataRoot = root, Hardware = hw, StartHardware = !factory.StartedAlready });
         await rt.StartAsync();
         lock (startupLog)
@@ -46,6 +52,9 @@ public sealed class HostRuntime : IAsyncDisposable
         var rootInfo = LogiCoolJ.Runtime.Diagnostics.DataRootDiagnostics.Describe(root);
         rt.Diagnostics.Record(rootInfo.Warning is null ? LogiCoolJ.Contracts.Runtime.DiagnosticLevel.Info : LogiCoolJ.Contracts.Runtime.DiagnosticLevel.Warning,
             "storage", rootInfo.Virtualized ? "storage.virtualized" : "storage.data-root", rootInfo.Warning ?? $"Data root: {rootInfo.Root}");
+
+        RegisterInputKeys(rt, injector);
+        RegisterInputText(rt, injector);
 
         var token = opts.Token ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
@@ -61,7 +70,7 @@ public sealed class HostRuntime : IAsyncDisposable
         var app = builder.Build();
 
         HostRuntime? self = null;
-        var api = new DashboardApi(rt, token, hw, factory, () => self?.ShutdownRequested.TrySetResult());
+        var api = new DashboardApi(rt, token, hw, factory, () => self?.ShutdownRequested.TrySetResult(), () => self?.InputLayer);
 
         var dashDir = opts.ResolveDashboardDir();
         var serve = opts.ServeDashboard && Directory.Exists(dashDir);
@@ -77,12 +86,61 @@ public sealed class HostRuntime : IAsyncDisposable
         var port = new Uri(addr).Port;
         api.AllowOrigin($"http://127.0.0.1:{port}");
         api.AllowOrigin($"http://localhost:{port}");
-        self = new HostRuntime(rt, app, token, port, hw, factory, serve);
+        self = new HostRuntime(rt, app, token, port, hw, factory, serve, injector);
         return self;
     }
 
+    /// <summary>Built-in input.keys lives here, not in Runtime, so Runtime keeps no Win32 dependency.</summary>
+    private static void RegisterInputKeys(LogiRuntime rt, IInputInjector injector) =>
+        rt.Builtins.Register("input.keys", (req, p, ct) =>
+        {
+            p.TryGetValue("keys", out var keys);
+            if (!ChordInjection.TryBuild(keys, out var inputs, out var error))
+                return Task.FromResult(new InvocationResult(req.ActionId, InvocationOutcome.Failed, error ?? "Invalid keys.", null, null));
+            try { injector.Send(inputs); }
+            catch (Exception ex) { return Task.FromResult(new InvocationResult(req.ActionId, InvocationOutcome.Failed, "Send failed: " + ex.Message, null, null)); }
+            return Task.FromResult(new InvocationResult(req.ActionId, InvocationOutcome.Done, $"Sent {keys!.Trim()}.", null, null));
+        });
+
+    /// <summary>Built-in input.text: types the "text" parameter as Unicode (independent of keyboard layout).</summary>
+    private static void RegisterInputText(LogiRuntime rt, IInputInjector injector) =>
+        rt.Builtins.Register("input.text", (req, p, ct) =>
+        {
+            p.TryGetValue("text", out var text);
+            if (!ChordInjection.TryBuildText(text, out var inputs, out var error))
+                return Task.FromResult(new InvocationResult(req.ActionId, InvocationOutcome.Failed, error ?? "Invalid text.", null, null));
+            try { injector.Send(inputs); }
+            catch (Exception ex) { return Task.FromResult(new InvocationResult(req.ActionId, InvocationOutcome.Failed, "Send failed: " + ex.Message, null, null)); }
+            return Task.FromResult(new InvocationResult(req.ActionId, InvocationOutcome.Done, $"Typed {text!.Length} characters.", null, null));
+        });
+
+    /// <summary>Creates and starts the keyboard/mouse layer (normal launch only).</summary>
+    public void StartInputLayer()
+    {
+        if (InputLayer != null) return;
+        var rt = Runtime;
+        var svc = new InputLayerService(
+            () => rt.Profile.Current.Input, new WindowsInputHooks(), Injector,
+            async a =>
+            {
+                var r = await rt.Invoker.InvokeAsync(new InvocationRequest(a.ActionId, a.FromMouse ? InvocationSource.Mouse : InvocationSource.Keyboard, a.Arguments, null), CancellationToken.None);
+                if (r.Outcome != InvocationOutcome.Done)
+                    rt.Diagnostics.Record(DiagnosticLevel.Warning, "input", "input.action", $"{a.ActionId} ({a.Trigger}): {r.Outcome}: {r.Message}");
+            },
+            (level, msg) => rt.Diagnostics.Record(level switch { "error" => DiagnosticLevel.Error, "warning" => DiagnosticLevel.Warning, _ => DiagnosticLevel.Info }, "input", "input." + level, msg),
+            Path.Combine(rt.Root.State, "input-layer.disabled"));
+        _profileReloaded = (_, _) => svc.Reload();
+        rt.Profile.Reloaded += _profileReloaded;
+        InputLayer = svc;
+        svc.Start();
+    }
+
+    private EventHandler? _profileReloaded;
+
     public async ValueTask DisposeAsync()
     {
+        if (_profileReloaded != null) Runtime.Profile.Reloaded -= _profileReloaded;
+        if (InputLayer != null) await InputLayer.DisposeAsync(); // first: unhook before devices are released
         try { await App.StopAsync(TimeSpan.FromSeconds(3)); } catch { }
         await Runtime.DisposeAsync(); // releases device handles so Options+ can reclaim them
         await App.DisposeAsync();
