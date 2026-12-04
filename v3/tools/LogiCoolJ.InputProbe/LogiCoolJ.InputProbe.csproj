@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Owner-run diagnostics for the keyboard/mouse control layer. Read-only HID++ inventory and a passive, time-boxed
+       input watch. Never diverts, suppresses, injects or writes files. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>LogiCoolJ.InputProbe</AssemblyName>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\services\hardware\LogiCoolJ.Hardware\LogiCoolJ.Hardware.csproj" />
+  </ItemGroup>
+</Project>
