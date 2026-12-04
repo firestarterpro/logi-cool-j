@@ -27,6 +27,8 @@ Branch: `v1/integration` (draft PR #11). Owner-specific config and device eviden
   checks, no experimental mouse build installed until the design is reviewed.
 - Accepted: app install, icon, Settings page, close behaviour.
 - Owner profile: keyboard/mouse layer disabled, `releaseFromLogitech` removed (private repo `private/input-layer`).
+- **Stage A feasibility verified (E9):** `InputProbe listen B031 0053` reads Back's diverted DOWN/UP and raw-XY reports
+  read-only alongside Options+. Check the raw-XY outlier (E10) first.
 - Next: review `v3/docs/LIFT_GESTURE_ASSESSMENT.md` (HID++ listen-only Stage A). Only after approval: implement
   `LiftGestureSource` reading 0x1B04 diverted-button and raw-XY events from the shared FF43 collection, feeding `RemapEngine`.
 

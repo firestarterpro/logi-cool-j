@@ -12,6 +12,7 @@ return cmd switch
     "inventory" => await Inventory.RunAsync(args.Skip(1).ToArray()),
     "undivert" when args.Length >= 3 => await Inventory.UndivertAsync(Convert.ToUInt16(args[1], 16), Convert.ToUInt16(args[2], 16)),
     "redivert" when args.Length >= 3 => await Inventory.UndivertAsync(Convert.ToUInt16(args[1], 16), Convert.ToUInt16(args[2], 16), divert: true),
+    "listen" when args.Length >= 3 => await Listen.RunAsync(Convert.ToUInt16(args[1], 16), Convert.ToUInt16(args[2], 16), args.Length > 3 && int.TryParse(args[3], out var ls) ? Math.Clamp(ls, 5, 120) : 30, 40),
     "watch" => Watch.Run(args.Length > 1 && int.TryParse(args[1], out var s) ? Math.Clamp(s, 3, 120) : 20),
     _ => Usage(),
 };

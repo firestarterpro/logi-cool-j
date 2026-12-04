@@ -18,6 +18,8 @@ knowledge, not observed; **hypothesis** = candidate explanation, untested.
 | E6 | Un-diverting Back (non-persistent setCidReporting) stuck for 5+ minutes with Options+ running. | verified |
 | E7 | With Back un-diverted, the owner held Back during a 30 s watch: **no XButton1 at all** reached Windows, pointer kept moving. | verified (owner confirmed the hold) |
 | E8 | Re-diverting Back restored normal Options+ behaviour. | verified |
+| E9 | **Stage A feasibility.** With Logi Cool J closed and Options+ owning Back (Gestures Custom, raw XY diverted), `InputProbe listen B031 0053` opened the FF43 collection shared and, with GET requests only, received every diverted-button DOWN/UP (exact timing, 187-509 ms holds) and 20-49 raw-XY reports per gesture: 7 gestures in 30 s classified left, right, up, up, left, right, down. Options+ kept working. | verified 2026-12-04 06:42 UTC |
+| E10 | The first gesture's raw-XY sum was implausibly large (dx -11623); the others were 100-850 counts. Raw-XY parsing or an outlier report needs checking before thresholds are chosen. | verified (observed), cause unknown |
 
 Why E7 happened is unknown. Hypotheses: (H1) Options+'s driver stack filters native button reports for devices it manages;
 (H2) the Lift's Bluetooth firmware only reports Back through HID++ once software has claimed it in this session;
@@ -43,8 +45,7 @@ Why E7 happened is unknown. Hypotheses: (H1) Options+'s driver stack filters nat
   needed beyond feature lookup), parses diverted-buttons events (held CID list) and raw-XY events (dx, dy), and feeds
   `RemapEngine` the existing Down/Move/Up events through a new source flag (no second engine).
 - Pointer freeze is free: with raw XY diverted the device does not move the pointer.
-- Risks to check at review: whether Windows delivers the same input report to both Options+ and Logi Cool J handles on this
-  Bluetooth device (works for the Dialpad's shared FF43 collection; unverified for the Lift); event index numbering for
+- Shared delivery to both Options+ and Logi Cool J is **verified** (E9). Remaining review points: event index numbering for
   0x1B04 notifications (public spec: event 0 = diverted buttons, event 1 = raw XY).
 
 **Stage B: Options+-free (later).** Logi Cool J diverts Back + raw XY itself on connect, re-asserts after reconnect/sleep,
