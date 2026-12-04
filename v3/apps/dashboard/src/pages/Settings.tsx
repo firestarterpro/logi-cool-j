@@ -48,15 +48,16 @@ export function SettingsPage(_: PageProps) {
             <div>
               <div class="row">
                 <Chip kind={input.running && input.enabled ? 'ok' : 'warn'}>{input.running ? (input.enabled ? 'on' : 'paused') : 'not running'}</Chip>
-                <span class="muted small">{input.bindings} bindings, {input.gestures} gestures{input.lastTrigger ? `, last: ${input.lastTrigger}` : ''}</span>
+                <span class="muted small">{input.bindings} bindings, {input.gestures} hook gestures{input.lastTrigger ? `, last: ${input.lastTrigger}` : ''}</span>
               </div>
               {input.disabledReason ? <div class="muted small">{input.disabledReason}</div> : null}
               {input.running ? (
                 <label class="row">
                   <input type="checkbox" checked={input.enabled} onChange={(e) => void setLayer((e.target as HTMLInputElement).checked)} />
-                  <span>Layer enabled <span class="muted small">(kill chord Ctrl+Alt+Shift+Pause)</span></span>
+                  <span>Layer on <span class="muted small">(remembered; starts off until you turn it on. Kill chord Ctrl+Alt+Shift+Pause)</span></span>
                 </label>
-              ) : <div class="muted small">Set "enabled": true in profile\input.json and restart Logi Cool J to start it.</div>}
+              ) : <div class="muted small">Not available: input.json is missing or has "enabled": false.</div>}
+              <div class="muted small">Lift gestures read from the mouse (deviceGestures) run only while the layer is on. Before turning it on, set the Back button's gesture slots in Options+ to "Do nothing", or both will act.</div>
               {input.issues.map((i, n) => <div class="small" key={n}><Chip kind="warn">issue</Chip> {i}</div>)}
             </div>
           ) : <p class="muted">Loading…</p>}

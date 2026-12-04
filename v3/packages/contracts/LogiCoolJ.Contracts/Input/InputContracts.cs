@@ -25,6 +25,13 @@ public sealed record InputProfile
     /// Controls to take back from Logitech software while the layer is on (HID++ un-divert, re-checked every few seconds,
     /// handed back when the layer turns off). Needed when Options+ diverts a control and re-injects it as an instant click.
     /// </summary>
+    /// <summary>
+    /// Gestures read directly from a Logitech device over HID++ (listen-only; LIFT_GESTURE_ASSESSMENT.md Stage A). The device
+    /// must already be diverting the control with raw XY (Options+ "Gestures > Custom" with every slot set to "Do nothing").
+    /// Active only while the layer is running and enabled.
+    /// </summary>
+    [JsonPropertyName("deviceGestures")] public IReadOnlyList<DeviceGestureDefinition> DeviceGestures { get; init; } = Array.Empty<DeviceGestureDefinition>();
+
     [JsonPropertyName("releaseFromLogitech")] public IReadOnlyList<ReleaseFromLogitech> ReleaseFromLogitech { get; init; } = Array.Empty<ReleaseFromLogitech>();
 }
 
@@ -83,3 +90,20 @@ public sealed record GestureSlot(
 public sealed record InputLayerStatus(
     bool Configured, bool Running, bool Enabled, string? DisabledReason, int Bindings, int Gestures,
     IReadOnlyList<string> Issues, DateTimeOffset? LastTriggerAt, string? LastTrigger);
+
+/// <summary>A gesture on a diverted HID++ control: hold, move, release. Directions come from the device's raw-XY reports.</summary>
+public sealed record DeviceGestureDefinition
+{
+    [JsonPropertyName("id")] public string Id { get; init; } = "";
+    /// <summary>Product id as hex, e.g. "B031".</summary>
+    [JsonPropertyName("productId")] public string ProductId { get; init; } = "";
+    /// <summary>REPROG_CONTROLS_V4 control id as hex, e.g. "0053".</summary>
+    [JsonPropertyName("control")] public string Control { get; init; } = "";
+    /// <summary>Raw-XY counts before a release counts as a direction. Starting value, not measured.</summary>
+    [JsonPropertyName("thresholdCounts")] public int ThresholdCounts { get; init; } = 150;
+    [JsonPropertyName("click")] public GestureSlot? Click { get; init; }
+    [JsonPropertyName("up")] public GestureSlot? Up { get; init; }
+    [JsonPropertyName("down")] public GestureSlot? Down { get; init; }
+    [JsonPropertyName("left")] public GestureSlot? Left { get; init; }
+    [JsonPropertyName("right")] public GestureSlot? Right { get; init; }
+}

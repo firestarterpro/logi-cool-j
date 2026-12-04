@@ -1,6 +1,6 @@
 # Lift gesture replacement: evidence and next architecture (2026-12-04)
 
-Status: **UNRESOLVED.** Owner decision 2026-12-04 06:36 UTC: keep the working Options+ behaviour, change no Options+ settings,
+Status: **Stage A implemented 2026-12-04 (owner "go"), awaiting owner use.** Earlier status: UNRESOLVED. Owner decision 2026-12-04 06:36 UTC: keep the working Options+ behaviour, change no Options+ settings,
 release no controls, run no further live-input checks, install no experimental mouse build until this approach is reviewed.
 
 Labels: **verified** = observed on the owner's desk with the probe; **inferred** = reasoned from evidence or public HID++
@@ -36,7 +36,16 @@ Why E7 happened is unknown. Hypotheses: (H1) Options+'s driver stack filters nat
    the movement deltas instead of moving the pointer. It does not depend on Windows delivering native buttons, is attributed to
    the device, and has exact hold timing.
 
-## Proposed design (for review, not implemented)
+## Stage A implementation (2026-12-04)
+- `HidppDivertedListener` (`services/hardware/.../Adapters`): shared FF43 handle, GET-only feature lookup, raises held-controls and
+  raw-XY notifications, reconnects by polling. Never sends setCidReporting (test asserts it).
+- `DeviceGestureRecognizer` (`services/input`): pure; click/up/down/left/right from summed raw XY; ignores reports above 2000
+  counts per axis (E10); 10 s hold timeout; `thresholdCounts` default 150 (starting value from E9, not tuned).
+- Configured by `input.json` `deviceGestures`; runs only while the layer is on. The layer's on/off state is remembered in
+  `statepp-settings.json` and starts off; `"enabled": true` in input.json only means "available".
+- Owner prerequisite: Options+ Back stays *Gestures > Custom* with every slot *Do nothing*; otherwise both act.
+
+## Proposed design (as reviewed)
 
 **Stage A: listen-only alongside Options+ (no device writes).**
 - Owner sets the Lift Back button in Options+ to *Gestures > Custom* with every slot set to *Do nothing* (Options+ keeps

@@ -29,7 +29,9 @@ Branch: `v1/integration` (draft PR #11). Owner-specific config and device eviden
 - Owner profile: keyboard/mouse layer disabled, `releaseFromLogitech` removed (private repo `private/input-layer`).
 - **Stage A feasibility verified (E9):** `InputProbe listen B031 0053` reads Back's diverted DOWN/UP and raw-XY reports
   read-only alongside Options+. Check the raw-XY outlier (E10) first.
-- Next: review `v3/docs/LIFT_GESTURE_ASSESSMENT.md` (HID++ listen-only Stage A). Only after approval: implement
+- **Stage A built (owner said go):** `HidppDivertedListener` + `DeviceGestureRecognizer`, input.json `deviceGestures`, layer
+  on/off remembered in app settings (starts off). Owner must set Options+ Back slots to "Do nothing" before turning it on.
+- Earlier next step (done): review `v3/docs/LIFT_GESTURE_ASSESSMENT.md` (HID++ listen-only Stage A). Only after approval: implement
   `LiftGestureSource` reading 0x1B04 diverted-button and raw-XY events from the shared FF43 collection, feeding `RemapEngine`.
 
 ## Rules that matter here

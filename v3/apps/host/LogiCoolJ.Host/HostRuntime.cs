@@ -135,8 +135,16 @@ public sealed class HostRuntime : IAsyncDisposable
         rt.Profile.Reloaded += _profileReloaded;
         InputLayer = svc;
         svc.StatusChanged += () => _ = SyncReleaseAsync();
+        svc.StatusChanged += () =>
+        {
+            var st = svc.Status;
+            if (!_restoringToggle && st.Running && AppSettings.Current.InputLayerOn != st.Enabled) AppSettings.Update(s => s with { InputLayerOn = st.Enabled });
+        };
         _ = RebuildReleaseAsync();
+        _restoringToggle = true;
         svc.Start();
+        svc.SetEnabled(AppSettings.Current.InputLayerOn); // remembered state; off unless the owner turned it on
+        _restoringToggle = false;
     }
 
     private LogiCoolJ.Hardware.Adapters.ControlReleaseService? _release;
@@ -156,12 +164,47 @@ public sealed class HostRuntime : IAsyncDisposable
                 foreach (var c in r.Controls)
                     if (ushort.TryParse(c, System.Globalization.NumberStyles.HexNumber, null, out var cid)) list.Add(new(pid, cid));
             }
-            if (list.Count == 0) return;
-            _release = new LogiCoolJ.Hardware.Adapters.ControlReleaseService(new LogiCoolJ.Hardware.Hid.WindowsHidProvider(), list,
-                (level, msg) => Runtime.Diagnostics.Record(level == "warning" ? DiagnosticLevel.Warning : DiagnosticLevel.Info, "input", "input.release", msg));
+            BuildDeviceGestures();
+            if (list.Count > 0)
+                _release = new LogiCoolJ.Hardware.Adapters.ControlReleaseService(new LogiCoolJ.Hardware.Hid.WindowsHidProvider(), list,
+                    (level, msg) => Runtime.Diagnostics.Record(level == "warning" ? DiagnosticLevel.Warning : DiagnosticLevel.Info, "input", "input.release", msg));
         }
         finally { _releaseGate.Release(); }
         await SyncReleaseAsync();
+    }
+
+    private LogiCoolJ.Hardware.Adapters.HidppDivertedListener? _gestureListener;
+    private DeviceGestureRecognizer? _gestureRecognizer;
+    private readonly object _gestureGate = new();
+
+    /// <summary>Builds the listen-only device gesture reader from input.json deviceGestures (Stage A). Caller holds _releaseGate.</summary>
+    private void BuildDeviceGestures()
+    {
+        if (_gestureListener != null) { _gestureListener.StopAsync().GetAwaiter().GetResult(); _gestureListener = null; }
+        var defs = Runtime.Profile.Current.Input?.DeviceGestures ?? Array.Empty<LogiCoolJ.Contracts.Input.DeviceGestureDefinition>();
+        if (defs.Count == 0) { _gestureRecognizer = null; return; }
+        var rec = new DeviceGestureRecognizer(defs);
+        foreach (var i in rec.Issues) Runtime.Diagnostics.Record(DiagnosticLevel.Warning, "input", "input.device-gesture", "input.json: " + i);
+        if (rec.Count == 0) return;
+        _gestureRecognizer = rec;
+        var listener = new LogiCoolJ.Hardware.Adapters.HidppDivertedListener(new LogiCoolJ.Hardware.Hid.WindowsHidProvider(), rec.ProductIds.ToList(),
+            (level, msg) => Runtime.Diagnostics.Record(level == "warning" ? DiagnosticLevel.Warning : DiagnosticLevel.Info, "input", "input.device-gesture", msg));
+        listener.Held += (pid, held) =>
+        {
+            TriggeredAction? a;
+            lock (_gestureGate) a = rec.OnHeld(pid, held, Environment.TickCount64);
+            if (a != null) _ = DispatchGestureAsync(a);
+        };
+        listener.RawXY += (pid, dx, dy) => { lock (_gestureGate) rec.OnRawXY(pid, dx, dy); };
+        listener.Lost += _ => { lock (_gestureGate) rec.Reset(); };
+        _gestureListener = listener;
+    }
+
+    private async Task DispatchGestureAsync(TriggeredAction a)
+    {
+        var r = await Runtime.Invoker.InvokeAsync(new InvocationRequest(a.ActionId, InvocationSource.Mouse, a.Arguments, null), CancellationToken.None);
+        if (r.Outcome != InvocationOutcome.Done)
+            Runtime.Diagnostics.Record(DiagnosticLevel.Warning, "input", "input.action", $"{a.ActionId} ({a.Trigger}): {r.Outcome}: {r.Message}");
     }
 
     private async Task SyncReleaseAsync()
@@ -170,17 +213,25 @@ public sealed class HostRuntime : IAsyncDisposable
         try
         {
             var st = InputLayer?.Status;
-            if (_release != null) await _release.SetActiveAsync(st is { Running: true, Enabled: true });
+            var on = st is { Running: true, Enabled: true };
+            if (_release != null) await _release.SetActiveAsync(on);
+            if (_gestureListener != null)
+            {
+                if (on) _gestureListener.Start();
+                else { await _gestureListener.StopAsync(); lock (_gestureGate) _gestureRecognizer?.Reset(); }
+            }
         }
         catch (Exception ex) { Runtime.Diagnostics.Record(DiagnosticLevel.Warning, "input", "input.release", "Logitech control release failed: " + ex.Message); }
         finally { _releaseGate.Release(); }
     }
 
     private EventHandler? _profileReloaded;
+    private volatile bool _restoringToggle;
 
     public async ValueTask DisposeAsync()
     {
         if (_profileReloaded != null) Runtime.Profile.Reloaded -= _profileReloaded;
+        if (_gestureListener != null) { try { await _gestureListener.DisposeAsync(); } catch { } }
         if (_release != null) { try { await _release.DisposeAsync(); } catch { } } // hand controls back to Logitech first
         if (InputLayer != null) await InputLayer.DisposeAsync(); // then unhook, before devices are released
         try { await App.StopAsync(TimeSpan.FromSeconds(3)); } catch { }

@@ -7,6 +7,12 @@ public sealed record AppSettings
 {
     /// <summary>When true, the window's close button offers to keep the app running in the tray. Default false: close quits.</summary>
     public bool CloseToTray { get; init; }
+
+    /// <summary>
+    /// Remembered on/off state of the keyboard/mouse layer (Settings, tray, kill chord). Default false: even when input.json says
+    /// "enabled": true (the layer is available), it starts off until the owner turns it on.
+    /// </summary>
+    public bool InputLayerOn { get; init; }
 }
 
 /// <summary>Stores <see cref="AppSettings"/> as state\app-settings.json. Load never throws; a bad file means defaults.</summary>
