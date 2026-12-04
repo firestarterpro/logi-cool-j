@@ -101,6 +101,12 @@ public sealed record DeviceGestureDefinition
     [JsonPropertyName("control")] public string Control { get; init; } = "";
     /// <summary>Raw-XY counts before a release counts as a direction. Starting value, not measured.</summary>
     [JsonPropertyName("thresholdCounts")] public int ThresholdCounts { get; init; } = 150;
+    /// <summary>
+    /// When true (default), Logi Cool J makes sure the control is diverted with raw XY while the layer is on (Stage B), so the
+    /// gesture works without Options+; it writes nothing when Options+ already routes it, and puts back what it found when the
+    /// layer turns off. False = listen only (requires Options+ "Gestures" on the control).
+    /// </summary>
+    [JsonPropertyName("route")] public bool Route { get; init; } = true;
     [JsonPropertyName("click")] public GestureSlot? Click { get; init; }
     [JsonPropertyName("up")] public GestureSlot? Up { get; init; }
     [JsonPropertyName("down")] public GestureSlot? Down { get; init; }

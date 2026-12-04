@@ -1,6 +1,6 @@
 # Lift gesture replacement: evidence and next architecture (2026-12-04)
 
-Status: **Stage A implemented 2026-12-04 (owner "go"), awaiting owner use.** Earlier status: UNRESOLVED. Owner decision 2026-12-04 06:36 UTC: keep the working Options+ behaviour, change no Options+ settings,
+Status: **Stage A verified in owner use 2026-12-04 08:17 UTC ("those tests worked"). Stage B (routing) implemented, not yet exercised without Options+.** Earlier status: UNRESOLVED. Owner decision 2026-12-04 06:36 UTC: keep the working Options+ behaviour, change no Options+ settings,
 release no controls, run no further live-input checks, install no experimental mouse build until this approach is reviewed.
 
 Labels: **verified** = observed on the owner's desk with the probe; **inferred** = reasoned from evidence or public HID++
@@ -44,6 +44,22 @@ Why E7 happened is unknown. Hypotheses: (H1) Options+'s driver stack filters nat
 - Configured by `input.json` `deviceGestures`; runs only while the layer is on. The layer's on/off state is remembered in
   `statepp-settings.json` and starts off; `"enabled": true` in input.json only means "available".
 - Owner prerequisite: Options+ Back stays *Gestures > Custom* with every slot *Do nothing*; otherwise both act.
+
+## Stage B implementation (2026-12-04)
+- `ControlClaimService`: for each `deviceGestures` entry with `"route": true` (default), while the layer is on it makes sure the
+  control is diverted with raw XY. If Options+ already routes it (Gestures assignment), it writes nothing. Otherwise it writes a
+  non-persistent divert + raw XY, re-checks every 3 s (reconnect/wake reset it), and on layer off / kill chord / quit writes back
+  exactly what it found first. Killed process: the device returns to default on its next reconnect or power cycle.
+- Coexistence matrix:
+
+  | Options+ state for the control | Result |
+  |---|---|
+  | Running, Gestures > Custom with all slots "Do nothing" | Options+ routes, Logi Cool J writes nothing and acts. Verified (Stage A). |
+  | Stopped / not managing the Lift | Logi Cool J routes and acts. Not yet exercised on hardware. |
+  | Running, any other assignment (e.g. "Back") | Both act (Options+ injects its click). Not supported: set the slots to "Do nothing". |
+
+- The one remaining hardware question (narrow): with Options+ not running, does the Lift accept Logi Cool J's divert + raw XY and
+  report the gesture? Answer it with the queued owner-confirmed "stop Logitech" mode, not by killing processes ad hoc.
 
 ## Proposed design (as reviewed)
 

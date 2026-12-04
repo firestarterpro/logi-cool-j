@@ -34,6 +34,9 @@ Branch: `v1/integration` (draft PR #11). Owner-specific config and device eviden
 - Earlier next step (done): review `v3/docs/LIFT_GESTURE_ASSESSMENT.md` (HID++ listen-only Stage A). Only after approval: implement
   `LiftGestureSource` reading 0x1B04 diverted-button and raw-XY events from the shared FF43 collection, feeding `RemapEngine`.
 
+- **Stage A verified by the owner** (gestures worked, 2026-12-04 08:17 UTC). **Stage B routing built** (`ControlClaimService`,
+  `deviceGestures[].route`, default true); exercising it needs Options+ not running, which is the queued stop mode below.
+
 ## Queued next item (owner request 2026-12-04, not started)
 After the Lift gesture reader is confirmed working in real use: add an owner-confirmed action in Logi Cool J to stop the Logitech
 processes (Options+ agent, LogiPluginService) and keep them from restarting. Reason: the Dialpad sleeps, then reconnects to

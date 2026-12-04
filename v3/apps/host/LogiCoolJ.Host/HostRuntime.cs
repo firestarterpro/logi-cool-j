@@ -181,6 +181,7 @@ public sealed class HostRuntime : IAsyncDisposable
     private void BuildDeviceGestures()
     {
         if (_gestureListener != null) { _gestureListener.StopAsync().GetAwaiter().GetResult(); _gestureListener = null; }
+        if (_gestureClaim != null) { _gestureClaim.DisposeAsync().AsTask().GetAwaiter().GetResult(); _gestureClaim = null; }
         var defs = Runtime.Profile.Current.Input?.DeviceGestures ?? Array.Empty<LogiCoolJ.Contracts.Input.DeviceGestureDefinition>();
         if (defs.Count == 0) { _gestureRecognizer = null; return; }
         var rec = new DeviceGestureRecognizer(defs);
@@ -198,7 +199,16 @@ public sealed class HostRuntime : IAsyncDisposable
         listener.RawXY += (pid, dx, dy) => { lock (_gestureGate) rec.OnRawXY(pid, dx, dy); };
         listener.Lost += _ => { lock (_gestureGate) rec.Reset(); };
         _gestureListener = listener;
+
+        var routed = defs.Where(d => d.Route).Select(d => (Ok: ushort.TryParse(d.ProductId, System.Globalization.NumberStyles.HexNumber, null, out var pid)
+                                                              & ushort.TryParse(d.Control, System.Globalization.NumberStyles.HexNumber, null, out var cid), pid, cid))
+                         .Where(x => x.Ok).Select(x => new LogiCoolJ.Hardware.Adapters.ReleasedControl(x.pid, x.cid)).Distinct().ToList();
+        if (routed.Count > 0)
+            _gestureClaim = new LogiCoolJ.Hardware.Adapters.ControlClaimService(new LogiCoolJ.Hardware.Hid.WindowsHidProvider(), routed,
+                (level, msg) => Runtime.Diagnostics.Record(level == "warning" ? DiagnosticLevel.Warning : DiagnosticLevel.Info, "input", "input.route", msg));
     }
+
+    private LogiCoolJ.Hardware.Adapters.ControlClaimService? _gestureClaim;
 
     private async Task DispatchGestureAsync(TriggeredAction a)
     {
@@ -215,6 +225,7 @@ public sealed class HostRuntime : IAsyncDisposable
             var st = InputLayer?.Status;
             var on = st is { Running: true, Enabled: true };
             if (_release != null) await _release.SetActiveAsync(on);
+            if (_gestureClaim != null) await _gestureClaim.SetActiveAsync(on);
             if (_gestureListener != null)
             {
                 if (on) _gestureListener.Start();
@@ -232,6 +243,7 @@ public sealed class HostRuntime : IAsyncDisposable
     {
         if (_profileReloaded != null) Runtime.Profile.Reloaded -= _profileReloaded;
         if (_gestureListener != null) { try { await _gestureListener.DisposeAsync(); } catch { } }
+        if (_gestureClaim != null) { try { await _gestureClaim.DisposeAsync(); } catch { } } // put the Lift back as it was
         if (_release != null) { try { await _release.DisposeAsync(); } catch { } } // hand controls back to Logitech first
         if (InputLayer != null) await InputLayer.DisposeAsync(); // then unhook, before devices are released
         try { await App.StopAsync(TimeSpan.FromSeconds(3)); } catch { }
