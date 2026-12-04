@@ -32,6 +32,7 @@ public sealed class HostRuntime : IAsyncDisposable
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public bool DashboardServedByKestrel { get; }
     public InputLayerService? InputLayer { get; private set; }
+    public AppSettingsStore AppSettings { get; private set; } = null!;
     public IInputInjector Injector { get; }
     public TaskCompletionSource ShutdownRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -70,7 +71,8 @@ public sealed class HostRuntime : IAsyncDisposable
         var app = builder.Build();
 
         HostRuntime? self = null;
-        var api = new DashboardApi(rt, token, hw, factory, () => self?.ShutdownRequested.TrySetResult(), () => self?.InputLayer);
+        var appSettings = new AppSettingsStore(rt.Root.State);
+        var api = new DashboardApi(rt, token, hw, factory, () => self?.ShutdownRequested.TrySetResult(), () => self?.InputLayer, appSettings);
 
         var dashDir = opts.ResolveDashboardDir();
         var serve = opts.ServeDashboard && Directory.Exists(dashDir);
@@ -86,7 +88,7 @@ public sealed class HostRuntime : IAsyncDisposable
         var port = new Uri(addr).Port;
         api.AllowOrigin($"http://127.0.0.1:{port}");
         api.AllowOrigin($"http://localhost:{port}");
-        self = new HostRuntime(rt, app, token, port, hw, factory, serve, injector);
+        self = new HostRuntime(rt, app, token, port, hw, factory, serve, injector) { AppSettings = appSettings };
         return self;
     }
 

@@ -34,10 +34,12 @@ public sealed class DashboardApi
     private string _mode => _hardware.Mode;
     private readonly Action? _shutdown;
     private readonly Func<InputLayerService?> _input;
+    private readonly AppSettingsStore? _appSettings;
 
-    public DashboardApi(LogiRuntime rt, string token, SwitchableHardware hardware, HardwareFactory factory, Action? shutdown, Func<InputLayerService?>? input = null)
+    public DashboardApi(LogiRuntime rt, string token, SwitchableHardware hardware, HardwareFactory factory, Action? shutdown, Func<InputLayerService?>? input = null, AppSettingsStore? appSettings = null)
     {
         _input = input ?? (() => null);
+        _appSettings = appSettings;
         _rt = rt; _token = token; _hardware = hardware; _factory = factory; _shutdown = shutdown;
         _rt.Events.Published += (_, e) => _hub.Broadcast(e.Type, e.At, e.Payload);
         _rt.Diagnostics.Recorded += (_, d) => _hub.Broadcast("diagnostic", d.At, d);
@@ -202,6 +204,12 @@ public sealed class DashboardApi
             var svc = _input() ?? throw new ArgumentException("Input layer is not running in this host.");
             svc.SetEnabled(b.Enabled);
             return Results.Json(svc.Status, Json);
+        });
+        api.MapGet("/app-settings", () => Results.Json(_appSettings?.Current ?? new AppSettings(), Json));
+        api.MapPost("/app-settings", (AppSettingsBody b) =>
+        {
+            var store = _appSettings ?? throw new ArgumentException("App settings are not available in this host.");
+            return Results.Json(store.Update(s => s with { CloseToTray = b.CloseToTray ?? s.CloseToTray }), Json);
         });
         api.MapPost("/shutdown", () => { _shutdown?.Invoke(); return Results.Ok(); });
     }

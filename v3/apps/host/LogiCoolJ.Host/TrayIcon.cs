@@ -10,8 +10,9 @@ public sealed class TrayIcon : IDisposable
     private readonly Icon _drawn;
     private readonly ToolStripMenuItem? _inputItem;
     private readonly ContextMenuStrip _menu;
+    private ToolStripMenuItem? _trayItem;
 
-    public TrayIcon(Action open, Action handBack, Action reconnect, Func<Task> takeOver, Action quit, Action<bool>? toggleInput = null)
+    public TrayIcon(Action open, Action handBack, Action reconnect, Func<Task> takeOver, Action quit, Action<bool>? toggleInput = null, Action<bool>? toggleCloseToTray = null)
     {
         using var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
@@ -37,6 +38,12 @@ public sealed class TrayIcon : IDisposable
             menu.Items.Add(_inputItem);
             menu.Items.Add(new ToolStripSeparator());
         }
+        if (toggleCloseToTray != null)
+        {
+            _trayItem = new ToolStripMenuItem("Close to tray (ask when closing)") { CheckOnClick = false };
+            _trayItem.Click += (_, _) => toggleCloseToTray(!_trayItem.Checked);
+            menu.Items.Add(_trayItem);
+        }
         menu.Items.Add("Quit", null, (_, _) => quit());
         _icon = new NotifyIcon { Icon = _drawn, Text = "Logi Cool J", Visible = true, ContextMenuStrip = menu };
         _icon.DoubleClick += (_, _) => open();
@@ -53,6 +60,14 @@ public sealed class TrayIcon : IDisposable
             _inputItem.Text = available ? "Keyboard/mouse layer: " + (on ? "on" : "off") : "Keyboard/mouse layer: unavailable";
             _inputItem.ToolTipText = note ?? "";
         }
+        if (_menu.IsHandleCreated && _menu.InvokeRequired) _menu.BeginInvoke(Apply); else Apply();
+    }
+
+    /// <summary>Reflects the Close to tray setting. Safe from any thread.</summary>
+    public void SetCloseToTray(bool on)
+    {
+        if (_trayItem == null) return;
+        void Apply() => _trayItem.Checked = on;
         if (_menu.IsHandleCreated && _menu.InvokeRequired) _menu.BeginInvoke(Apply); else Apply();
     }
 

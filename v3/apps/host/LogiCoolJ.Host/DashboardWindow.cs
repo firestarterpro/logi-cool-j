@@ -8,7 +8,7 @@ namespace LogiCoolJ.Host;
 
 /// <summary>
 /// One window; the whole client area is a single WebView2 (lock D3). No WPF element overlaps it (airspace), so all chrome
-/// lives in the web page. Closing hides to the tray; Quit is a tray action.
+/// lives in the web page. Closing quits, unless the owner turned on "Close to tray" (then it asks).
 /// </summary>
 public sealed class DashboardWindow : Window
 {
@@ -17,6 +17,10 @@ public sealed class DashboardWindow : Window
     private readonly string _dashboardDir;
     private readonly WebView2 _web = new();
     public bool Quitting { get; set; }
+    /// <summary>Reads the "Close to tray" setting.</summary>
+    public Func<bool> CloseToTray { get; set; } = () => false;
+    /// <summary>Quits the whole app (same path as the tray's Quit).</summary>
+    public Action? QuitRequested { get; set; }
 
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int cmd);
 
@@ -67,8 +71,16 @@ public sealed class DashboardWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if (!Quitting) { e.Cancel = true; Hide(); return; }
-        base.OnClosing(e);
+        if (Quitting) { base.OnClosing(e); return; }
+        e.Cancel = true;
+        if (!CloseToTray()) { Dispatcher.BeginInvoke(() => QuitRequested?.Invoke()); return; }
+        var answer = MessageBox.Show(this,
+            "Keep Logi Cool J running in the tray?" + Environment.NewLine + Environment.NewLine +
+            "Yes: hide the window, keep running in the tray." + Environment.NewLine + "No: quit Logi Cool J." + Environment.NewLine + Environment.NewLine +
+            "(Turn this question off in Settings > Close to tray.)",
+            "Logi Cool J", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+        if (answer == MessageBoxResult.Yes) Hide();
+        else if (answer == MessageBoxResult.No) Dispatcher.BeginInvoke(() => QuitRequested?.Invoke());
     }
 
     /// <summary>Deliberate owner action (tray, relaunch): show and focus.</summary>

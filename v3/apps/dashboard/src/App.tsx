@@ -9,6 +9,7 @@ import { DiagnosticsPage } from './pages/Diagnostics';
 import { CompletionPage } from './pages/Completion';
 import { WorkspacePage } from './pages/Workspace';
 import { ForgePage } from './pages/Forge';
+import { SettingsPage } from './pages/Settings';
 import { api, onEvent } from './api';
 
 const pages = [
@@ -21,6 +22,7 @@ const pages = [
   { id: 'library', label: 'Library', view: LibraryPage },
   { id: 'history', label: 'History', view: HistoryPage },
   { id: 'diagnostics', label: 'Diagnostics', view: DiagnosticsPage },
+  { id: 'settings', label: 'Settings', view: SettingsPage },
 ] as const;
 
 function currentPage(): string { const h = location.hash.replace(/^#\/?/, '').split(/[?/]/)[0]; return pages.some((p) => p.id === h) ? h : 'home'; }

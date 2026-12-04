@@ -65,7 +65,12 @@ public static class Program
             reconnect: () => _ = host.Runtime.Recovery.RunAsync("reconnect-hardware", default),
             takeOver: async () => { var (ok, msg) = await host.Factory.TakeOverAsync(); System.Windows.MessageBox.Show(msg, "Logi Cool J", System.Windows.MessageBoxButton.OK, ok ? System.Windows.MessageBoxImage.Information : System.Windows.MessageBoxImage.Warning); },
             quit: () => { window.Quitting = true; app.Dispatcher.Invoke(() => { window.Close(); app.Shutdown(); }); },
-            toggleInput: on => host.InputLayer?.SetEnabled(on));
+            toggleInput: on => host.InputLayer?.SetEnabled(on),
+            toggleCloseToTray: on => host.AppSettings.Update(s => s with { CloseToTray = on }));
+        window.CloseToTray = () => host.AppSettings.Current.CloseToTray;
+        window.QuitRequested = () => { window.Quitting = true; window.Close(); app.Shutdown(); };
+        tray.SetCloseToTray(host.AppSettings.Current.CloseToTray);
+        host.AppSettings.Changed += s => tray.SetCloseToTray(s.CloseToTray);
 
         host.StartInputLayer();
         void SyncInput()
