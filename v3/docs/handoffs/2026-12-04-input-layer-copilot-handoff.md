@@ -37,7 +37,7 @@ Branch: `v1/integration` (draft PR #11). Owner-specific config and device eviden
 - **Stage A verified by the owner** (gestures worked, 2026-12-04 08:17 UTC). **Stage B routing built** (`ControlClaimService`,
   `deviceGestures[].route`, default true); exercising it needs Options+ not running, which is the queued stop mode below.
 
-## Logitech closed mode (built 2026-12-04, owner request; awaiting the owner's single check)
+## Logitech closed mode (built 2026-12-04; owner check passed 08:45 UTC: gesture copied while closed, Hand Back restored Logitech)
 - `LogitechQuietMode` (hardware/Adapters): owner-started only, behind a desktop confirmation that lists what stops. Ends and keeps
   ending `logioptionsplus_agent`, `logioptionsplus_appbroker`, `logioptionsplus`, `LogiPluginService`, `LogiPluginServiceExt`,
   `LogiPluginServiceTool` (1 s sweep; the agent restarts the plugin service, the updater service may restart the agent). Never
