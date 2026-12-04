@@ -85,3 +85,16 @@ Contract changes go through the director. Implementations may add internal types
 - `*.Tests` projects run by default with the simulator and synthetic fixtures only.
 - `*.HardwareTests` projects need `LOGICOOLJ_HARDWARE_TESTS=1` and real devices; every test states its rollback (release handles, reopen Options+).
 - No GitHub Actions. Tests run locally at stopping points.
+
+## Addendum 2026-12-04: two hardware modes (owner decision)
+
+Owner test: the owner's keyboard and mouse presets depend on Logi Plugin Service, and Options+ restarts that service within about 30 seconds. Stopping Logitech services is therefore not acceptable for ordinary use.
+
+| # | Decision | Choice | Why |
+|---|---|---|---|
+| D18 | Daily Mode (default) | **Plugin Bridge**: the existing v2 Logitech plugin, running inside Logi Plugin Service, gains bridge actions for the 9 Keypad tiles, the Dialpad dial, roller and buttons. It forwards input to the host and shows the tile images the host renders. `BridgeHardwareService` implements `IHardwareService` on the host side, so MasterShell, Ready Workspace, Completion Catcher and Text Forge run unchanged. Options+ and the plugin service keep running; keyboard and mouse presets keep working. | Reuses the proven, owner-verified SDK route; no second authority over the devices during daily use. |
+| D19 | Bridge transport | A per-user named pipe (`LogiCoolJ.Bridge.<user SID>`, current-user-only ACL), host = server, plugin = client, newline-delimited JSON with a protocol version. The plugin reconnects with backoff and shows a clear "Logi Cool J offline" tile when the host is not running; it never blocks the plugin service. | Local only, no listener reachable from other users or the network, survives either side restarting. |
+| D20 | Exclusive Mode | The direct HID service stays for intentional sessions (Experience Lab, advanced visuals). Entering it is owner initiated, explains that Logitech-dependent keyboard/mouse presets may stop, verifies Logitech has released the devices, uses the existing take-over/restore path, shows a prominent Hand Back, and returns to Daily Mode after release or failure. | Different purposes, not a failed experiment: Exclusive Mode exposes capabilities the SDK surface does not. |
+| D21 | Shared LCD access | Diagnostic only (`LOGICOOLJ_LOGITECH_MODE=keep-options`). Never the production ownership model unless sustained testing proves display ownership, event routing and recovery are deterministic. | Two writers to one display and one input stream is not deterministic. |
+
+The capability difference between the modes is documented in `HARDWARE_MODES.md`. The Dashboard always shows the current mode, who owns the devices, and the capabilities available in that mode.
