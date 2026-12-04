@@ -14,16 +14,8 @@ public sealed class TrayIcon : IDisposable
 
     public TrayIcon(Action open, Action handBack, Action reconnect, Func<Task> takeOver, Action quit, Action<bool>? toggleInput = null, Action<bool>? toggleCloseToTray = null)
     {
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.Clear(Color.Transparent);
-            using var bg = new SolidBrush(Color.FromArgb(24, 72, 132));
-            g.FillRectangle(bg, 2, 2, 28, 28);
-            using var fg = new SolidBrush(Color.White);
-            for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) g.FillRectangle(fg, 6 + c * 8, 6 + r * 8, 6, 6);
-        }
-        _drawn = Icon.FromHandle(bmp.GetHicon());
+        // Same icon as the exe and Start menu shortcut (Assets\logicoolj.ico); fall back to a drawn one.
+        _drawn = LoadAppIcon() ?? DrawFallback();
         var menu = _menu = new ContextMenuStrip();
         menu.Items.Add("Open Dashboard", null, (_, _) => open());
         menu.Items.Add(new ToolStripSeparator());
@@ -69,6 +61,25 @@ public sealed class TrayIcon : IDisposable
         if (_trayItem == null) return;
         void Apply() => _trayItem.Checked = on;
         if (_menu.IsHandleCreated && _menu.InvokeRequired) _menu.BeginInvoke(Apply); else Apply();
+    }
+
+    private static Icon? LoadAppIcon()
+    {
+        try { return Environment.ProcessPath is { } exe ? Icon.ExtractAssociatedIcon(exe) : null; } catch { return null; }
+    }
+
+    private static Icon DrawFallback()
+    {
+        using var bmp = new Bitmap(32, 32);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.Transparent);
+            using var bg = new SolidBrush(Color.FromArgb(24, 72, 132));
+            g.FillRectangle(bg, 2, 2, 28, 28);
+            using var fg = new SolidBrush(Color.White);
+            for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) g.FillRectangle(fg, 6 + c * 8, 6 + r * 8, 6, 6);
+        }
+        return Icon.FromHandle(bmp.GetHicon());
     }
 
     public void Dispose() { _icon.Visible = false; _icon.Dispose(); _drawn.Dispose(); }

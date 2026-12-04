@@ -43,7 +43,7 @@ internal static class Inventory
     /// it natively again, then re-reads it after 0, 5 and 15 s to see whether other software (Options+) diverts it back.
     /// Undo: Options+ re-applies its own setting on reconnect/restart, or toggle the button's assignment in Options+.
     /// </summary>
-    public static async Task<int> UndivertAsync(ushort pid, ushort cid)
+    public static async Task<int> UndivertAsync(ushort pid, ushort cid, bool divert = false)
     {
         var provider = new WindowsHidProvider();
         var info = provider.Enumerate().FirstOrDefault(i => i.VendorId == 0x046D && i.ProductId == pid && i.UsagePage == 0xFF43 && i.OutputReportLength == 20);
@@ -68,7 +68,7 @@ internal static class Inventory
             var before = await Read();
             Console.WriteLine($"before: {ReportingText(before)}");
             // divert off + dvalid; rawXY off + rvalid (0x20); remap 0 = no change; persist untouched.
-            var flags = (byte)(Hidpp.DivertValidBit | 0x20);
+            var flags = (byte)(Hidpp.DivertValidBit | 0x20 | (divert ? Hidpp.DivertBit : 0));
             await client.RequestAsync(reprog, Hidpp.ReprogSetCidReporting, Hidpp.SetCidReporting(cid, new CidReporting(flags, 0, 0)), Timeout, CancellationToken.None);
             foreach (var wait in new[] { 0, 5, 15 })
             {

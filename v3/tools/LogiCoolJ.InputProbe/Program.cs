@@ -11,12 +11,13 @@ return cmd switch
 {
     "inventory" => await Inventory.RunAsync(args.Skip(1).ToArray()),
     "undivert" when args.Length >= 3 => await Inventory.UndivertAsync(Convert.ToUInt16(args[1], 16), Convert.ToUInt16(args[2], 16)),
+    "redivert" when args.Length >= 3 => await Inventory.UndivertAsync(Convert.ToUInt16(args[1], 16), Convert.ToUInt16(args[2], 16), divert: true),
     "watch" => Watch.Run(args.Length > 1 && int.TryParse(args[1], out var s) ? Math.Clamp(s, 3, 120) : 20),
     _ => Usage(),
 };
 
 static int Usage()
 {
-    Console.WriteLine("usage: LogiCoolJ.InputProbe inventory [--pid B35B,B031] | watch [seconds] | undivert <pid> <cid>");
+    Console.WriteLine("usage: LogiCoolJ.InputProbe inventory [--pid B35B,B031] | watch [seconds] | undivert <pid> <cid> | redivert <pid> <cid>");
     return 2;
 }
