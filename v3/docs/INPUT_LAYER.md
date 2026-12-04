@@ -41,13 +41,21 @@ one wins.
 ## Coexistence with Logitech Options+ (migration)
 
 Options+ remaps a control by diverting it on the device (HID++ `REPROG_CONTROLS_V4`). A diverted control sends nothing to
-Windows, so the hooks cannot see it. Migration is therefore per control:
+Windows by itself; Options+ receives it and injects whatever the assignment says.
 
-1. In Options+, set the control back to its default (Options+ stops diverting it).
-2. Add the binding or gesture to the private `input.json`.
-3. Rollback: delete the binding and re-assign the control in Options+.
+**Verified 2026-12-04:** setting a Lift button back to its default ("Back") in Options+ does **not** release it. The button stays
+diverted and Options+ injects the Back click itself. Windows therefore sees *injected* input, which the layer ignores by default.
 
-Logi Cool J never stops, kills or reconfigures Logitech software and never writes device settings in this path.
+Options while Options+ is running:
+
+1. `"remapForeignInjected": true` lets the layer act on what Options+ injects. Works only when Options+ injects the press and
+   the release at the real times (unverified for gesture holds).
+2. Stop Options+ managing the device (quit Options+ or remove the device from it); the firmware then reports controls natively.
+3. Logi Cool J un-diverts the control itself over HID++ (planned, D27); Options+ may re-divert on reconnect.
+
+Rollback in every case: re-assign the control in Options+ and remove the binding.
+
+Logi Cool J never stops, kills or reconfigures Logitech software.
 
 ## Limits (known, deliberate)
 
