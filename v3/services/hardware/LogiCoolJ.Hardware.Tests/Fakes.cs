@@ -303,7 +303,18 @@ internal sealed class FakeMouse : HidppFake
     public void Wire(FakeCollection c)
     {
         if (c.Info.CollectionNumber != 2) return;
-        c.OnWrite = req => HandleCommon(c, req);
+        c.OnWrite = req =>
+        {
+            if (HandleCommon(c, req) || Silent) return;
+            // REPROG_CONTROLS_V4 getCount (fn 0) / getCidInfo (fn 1): every control in Cids is divertable (flags 0x20).
+            if (req[2] == IndexOf(Hidpp.FeatureReprog))
+            {
+                var fn = req[3] >> 4;
+                var list = Cids.Keys.OrderBy(k => k).ToList();
+                if (fn == 0) Answer(c, req, new[] { (byte)list.Count });
+                else if (fn == 1) { var cid = list[req[4]]; Answer(c, req, new byte[] { (byte)(cid >> 8), (byte)cid, 0, 0, 0x20, 0, 0, 0, 0 }); }
+            }
+        };
     }
     public void Unplug() { Attached = false; foreach (var col in Collections.ToList()) col.Break(); }
 }

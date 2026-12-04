@@ -89,6 +89,10 @@ public sealed class HostRuntime : IAsyncDisposable
         api.AllowOrigin($"http://127.0.0.1:{port}");
         api.AllowOrigin($"http://localhost:{port}");
         self = new HostRuntime(rt, app, token, port, hw, factory, serve, injector) { AppSettings = appSettings };
+        var me = self;
+        api.LogitechStatus = () => new { available = me.LogitechClosed != null, closed = me.LogitechClosed?.Active == true, problem = me.LogitechClosed?.LastProblem };
+        api.CloseLogitech = () => me.CloseLogitechAsync();
+        api.HandBackLogitech = () => me.HandBackLogitechAsync();
         return self;
     }
 
@@ -141,6 +145,7 @@ public sealed class HostRuntime : IAsyncDisposable
             if (!_restoringToggle && st.Running && AppSettings.Current.InputLayerOn != st.Enabled) AppSettings.Update(s => s with { InputLayerOn = st.Enabled });
         };
         _ = RebuildReleaseAsync();
+        SetUpLogitechClosed();
         _restoringToggle = true;
         svc.Start();
         svc.SetEnabled(AppSettings.Current.InputLayerOn); // remembered state; off unless the owner turned it on
@@ -210,6 +215,56 @@ public sealed class HostRuntime : IAsyncDisposable
 
     private LogiCoolJ.Hardware.Adapters.ControlClaimService? _gestureClaim;
 
+    // ---- Logitech closed mode (owner-started, confirm first; LIFT_GESTURE_ASSESSMENT.md / handoff "queued next item") ----
+    public LogiCoolJ.Hardware.Adapters.LogitechQuietMode? LogitechClosed { get; private set; }
+    private LogiCoolJ.Hardware.Adapters.ControlReleaseService? _closedRelease;
+    /// <summary>Shows the owner the confirmation (set by the window host). Returns true only on an explicit yes.</summary>
+    public Func<Task<bool>>? ConfirmCloseLogitech { get; set; }
+
+    public const string CloseLogitechConfirmation =
+        "Close Logitech Options+ and Logi Plugin Service, and keep them closed until Hand Back?\n\n" +
+        "While Logitech is closed:\n" +
+        "- Lift: Back gestures keep working through Logi Cool J (when the keyboard/mouse layer is on). The Middle-button gestures, " +
+        "Forward (F9) and the top button (Win+Shift+S) stop and return to the mouse's built-in behaviour.\n" +
+        "- MX Keys: Options+ shortcuts stop. Calculator (types the bullet) and Play/Pause (F9) are handled by Logi Cool J when the layer is on. " +
+        "Brightness-up (Win+H) and the emoji key go back to their built-in functions. Media, volume, show desktop and task view keep working.\n" +
+        "- Creative Keypad and Dialpad lose their Options+ profiles.\n\n" +
+        "Hand Back (tray or Settings) or quitting Logi Cool J starts Logitech again. Nothing is uninstalled and no Options+ setting is changed.";
+
+    private void SetUpLogitechClosed()
+    {
+        var rt = Runtime;
+        LogitechClosed = new LogiCoolJ.Hardware.Adapters.LogitechQuietMode(new LogiCoolJ.Hardware.Adapters.WindowsProcessControl(), rt.Root.State,
+            (level, msg) => rt.Diagnostics.Record(level == "warning" ? DiagnosticLevel.Warning : DiagnosticLevel.Info, "logitech", "logitech.closed", msg));
+        LogitechClosed.RecoverAfterCrash();
+    }
+
+    /// <summary>Asks the owner, then closes Logitech and returns captured keys to their built-in behaviour. False if declined.</summary>
+    public async Task<bool> CloseLogitechAsync()
+    {
+        if (LogitechClosed == null || LogitechClosed.Active) return LogitechClosed?.Active == true;
+        if (ConfirmCloseLogitech == null || !await ConfirmCloseLogitech()) return false;
+        LogitechClosed.Start();
+        var provider = new LogiCoolJ.Hardware.Hid.WindowsHidProvider();
+        var pids = provider.Enumerate().Where(i => i.VendorId == 0x046D && i.UsagePage == 0xFF43 && i.OutputReportLength == 20 && i.ProductId is not 0xC354 and not 0xBC00)
+                           .Select(i => i.ProductId).Distinct().ToList();
+        var routed = new List<LogiCoolJ.Hardware.Adapters.ReleasedControl>();
+        foreach (var d in Runtime.Profile.Current.Input?.DeviceGestures ?? Array.Empty<LogiCoolJ.Contracts.Input.DeviceGestureDefinition>())
+            if (d.Route && ushort.TryParse(d.ProductId, System.Globalization.NumberStyles.HexNumber, null, out var p) && ushort.TryParse(d.Control, System.Globalization.NumberStyles.HexNumber, null, out var c))
+                routed.Add(new(p, c));
+        _closedRelease = new LogiCoolJ.Hardware.Adapters.ControlReleaseService(provider, pids, routed,
+            (level, msg) => Runtime.Diagnostics.Record(level == "warning" ? DiagnosticLevel.Warning : DiagnosticLevel.Info, "logitech", "logitech.release", msg));
+        await _closedRelease.SetActiveAsync(true);
+        return true;
+    }
+
+    /// <summary>Hand Back: put captured keys back, then start Logitech again (it re-applies its own settings).</summary>
+    public async Task HandBackLogitechAsync()
+    {
+        if (_closedRelease != null) { try { await _closedRelease.DisposeAsync(); } catch { } _closedRelease = null; }
+        LogitechClosed?.Stop();
+    }
+
     private async Task DispatchGestureAsync(TriggeredAction a)
     {
         var r = await Runtime.Invoker.InvokeAsync(new InvocationRequest(a.ActionId, InvocationSource.Mouse, a.Arguments, null), CancellationToken.None);
@@ -242,6 +297,7 @@ public sealed class HostRuntime : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (_profileReloaded != null) Runtime.Profile.Reloaded -= _profileReloaded;
+        try { await HandBackLogitechAsync(); } catch { } // quitting always brings Logitech back
         if (_gestureListener != null) { try { await _gestureListener.DisposeAsync(); } catch { } }
         if (_gestureClaim != null) { try { await _gestureClaim.DisposeAsync(); } catch { } } // put the Lift back as it was
         if (_release != null) { try { await _release.DisposeAsync(); } catch { } } // hand controls back to Logitech first

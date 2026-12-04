@@ -65,7 +65,7 @@ re-injects wheel scrolling. After un-diverting Back, it stayed un-diverted for a
 
 Rollback in every case: re-assign the control in Options+ and remove the binding.
 
-Logi Cool J never stops, kills or reconfigures Logitech software.
+Logi Cool J never stops Logitech software on its own. The owner-started **Logitech closed** mode (tray or Settings, confirmation first) keeps Options+ and Logi Plugin Service closed until Hand Back; see the Copilot handoff.
 
 ## Limits (known, deliberate)
 

@@ -37,18 +37,20 @@ Branch: `v1/integration` (draft PR #11). Owner-specific config and device eviden
 - **Stage A verified by the owner** (gestures worked, 2026-12-04 08:17 UTC). **Stage B routing built** (`ControlClaimService`,
   `deviceGestures[].route`, default true); exercising it needs Options+ not running, which is the queued stop mode below.
 
-## Queued next item (owner request 2026-12-04, not started)
-After the Lift gesture reader is confirmed working in real use: add an owner-confirmed action in Logi Cool J to stop the Logitech
-processes (Options+ agent, LogiPluginService) and keep them from restarting. Reason: the Dialpad sleeps, then reconnects to
-LogiPluginService on wake. This overrides the "never stop Logitech services" rule **only** through an explicit owner
-confirmation prompt (stating that Logitech-dependent keyboard/mouse presets stop), with a clear, one-click restore path
-(restart services/processes, restore their startup state) and a status line showing which mode is active. Never automatic.
-- Processes: `logioptionsplus`, `logioptionsplus_agent`, `logioptionsplus_appbroker`, `LogiPluginService`, `LogiPluginServiceExt`,
-  `LogiPluginServiceTool`. The agent restarts the plugin service within about 30 s, so it must be stopped too.
-- Shape: Exclusive Mode style (D20). Owner confirms; Logi Cool J keeps them closed while the mode is active; Hand Back restores them
-  (and their startup state). Experience Lab is separately adding Dialpad auto-reconnect after Bluetooth sleep.
-- Note: with Options+ stopped, nothing diverts the Lift Back button, so the Stage A listener sees nothing; this mode needs
-  Stage B (Logi Cool J diverts Back + raw XY itself, restores on exit) for Lift gestures to keep working.
+## Logitech closed mode (built 2026-12-04, owner request; awaiting the owner's single check)
+- `LogitechQuietMode` (hardware/Adapters): owner-started only, behind a desktop confirmation that lists what stops. Ends and keeps
+  ending `logioptionsplus_agent`, `logioptionsplus_appbroker`, `logioptionsplus`, `LogiPluginService`, `LogiPluginServiceExt`,
+  `LogiPluginServiceTool` (1 s sweep; the agent restarts the plugin service, the updater service may restart the agent). Never
+  touches Windows services, startup entries, files or Options+ settings. Hand Back / quit / next start after a crash
+  (`state\logitech-closed.flag`) launches the agent again. Processes Windows refuses to close are reported, not escalated.
+- While closed, `ControlReleaseService` ("everything except" form) returns every control Options+ had diverted on connected
+  Logitech keyboards/mice to its built-in behaviour, except controls Logi Cool J routes (Lift Back). Hand Back puts the diverts
+  back before Options+ restarts.
+- Entry points: tray "Close Logitech and keep it closed…", Dashboard Settings card, `POST /api/logitech/closed {closed}` (closing
+  always shows the desktop confirmation; the API cannot skip it).
+- Overrides the "never stop Logitech services" rule only through that owner confirmation.
+- Open hardware question for the single owner check: with Logitech closed, Lift Back gestures through Logi Cool J (Stage B) and
+  whether released controls deliver their built-in behaviour (E7 suggests the Lift Back did not while Options+ ran).
 
 ## Rules that matter here
 - Build with `--disable-build-servers -nodeReuse:false`, then `dotnet build-server shutdown`.

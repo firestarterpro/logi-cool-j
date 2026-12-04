@@ -11,8 +11,9 @@ public sealed class TrayIcon : IDisposable
     private readonly ToolStripMenuItem? _inputItem;
     private readonly ContextMenuStrip _menu;
     private ToolStripMenuItem? _trayItem;
+    private ToolStripMenuItem? _closedItem;
 
-    public TrayIcon(Action open, Action handBack, Action reconnect, Func<Task> takeOver, Action quit, Action<bool>? toggleInput = null, Action<bool>? toggleCloseToTray = null)
+    public TrayIcon(Action open, Action handBack, Action reconnect, Func<Task> takeOver, Action quit, Action<bool>? toggleInput = null, Action<bool>? toggleCloseToTray = null, Action? closeLogitech = null)
     {
         // Same icon as the exe and Start menu shortcut (Assets\logicoolj.ico); fall back to a drawn one.
         _drawn = LoadAppIcon() ?? DrawFallback();
@@ -20,6 +21,12 @@ public sealed class TrayIcon : IDisposable
         menu.Items.Add("Open Dashboard", null, (_, _) => open());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Take over from Logitech (close Options+ first)", null, async (_, _) => await takeOver());
+        if (closeLogitech != null)
+        {
+            _closedItem = new ToolStripMenuItem("Close Logitech and keep it closed…");
+            _closedItem.Click += (_, _) => closeLogitech();
+            menu.Items.Add(_closedItem);
+        }
         menu.Items.Add("Hand back to Logitech", null, (_, _) => handBack());
         menu.Items.Add("Reconnect devices", null, (_, _) => reconnect());
         menu.Items.Add(new ToolStripSeparator());
@@ -80,6 +87,14 @@ public sealed class TrayIcon : IDisposable
             for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) g.FillRectangle(fg, 6 + c * 8, 6 + r * 8, 6, 6);
         }
         return Icon.FromHandle(bmp.GetHicon());
+    }
+
+    /// <summary>Shows whether Logitech is being kept closed. Safe from any thread.</summary>
+    public void SetLogitechClosed(bool closed)
+    {
+        if (_closedItem == null) return;
+        void Apply() { _closedItem.Checked = closed; _closedItem.Enabled = !closed; _closedItem.Text = closed ? "Logitech closed (Hand back to restore)" : "Close Logitech and keep it closed…"; }
+        if (_menu.IsHandleCreated && _menu.InvokeRequired) _menu.BeginInvoke(Apply); else Apply();
     }
 
     public void Dispose() { _icon.Visible = false; _icon.Dispose(); _drawn.Dispose(); }

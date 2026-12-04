@@ -61,12 +61,21 @@ public static class Program
         var window = new DashboardWindow(host, opts.ResolveDashboardDir());
         using var tray = new TrayIcon(
             open: () => window.ShowAndActivate(),
-            handBack: () => _ = host.Runtime.ReleaseHardwareAsync(),
+            handBack: () => { _ = host.Runtime.ReleaseHardwareAsync(); _ = host.HandBackLogitechAsync(); },
             reconnect: () => _ = host.Runtime.Recovery.RunAsync("reconnect-hardware", default),
             takeOver: async () => { var (ok, msg) = await host.Factory.TakeOverAsync(); System.Windows.MessageBox.Show(msg, "Logi Cool J", System.Windows.MessageBoxButton.OK, ok ? System.Windows.MessageBoxImage.Information : System.Windows.MessageBoxImage.Warning); },
             quit: () => { window.Quitting = true; app.Dispatcher.Invoke(() => { window.Close(); app.Shutdown(); }); },
             toggleInput: on => host.InputLayer?.SetEnabled(on),
-            toggleCloseToTray: on => host.AppSettings.Update(s => s with { CloseToTray = on }));
+            toggleCloseToTray: on => host.AppSettings.Update(s => s with { CloseToTray = on }),
+            closeLogitech: () => _ = host.CloseLogitechAsync());
+        host.ConfirmCloseLogitech = () => app.Dispatcher.InvokeAsync(() =>
+            System.Windows.MessageBox.Show(HostRuntime.CloseLogitechConfirmation, "Close Logitech?",
+                System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxResult.No) == System.Windows.MessageBoxResult.Yes).Task;
+        if (host.LogitechClosed != null)
+        {
+            tray.SetLogitechClosed(host.LogitechClosed.Active);
+            host.LogitechClosed.Changed += () => tray.SetLogitechClosed(host.LogitechClosed.Active);
+        }
         window.CloseToTray = () => host.AppSettings.Current.CloseToTray;
         window.QuitRequested = () => { window.Quitting = true; window.Close(); app.Shutdown(); };
         tray.SetCloseToTray(host.AppSettings.Current.CloseToTray);

@@ -42,6 +42,34 @@ public sealed class ControlReleaseService : IAsyncDisposable
         _provider = provider; _controls = controls; _diag = diag; _interval = interval ?? TimeSpan.FromSeconds(3);
     }
 
+    /// <summary>
+    /// "Everything Logitech captured" form, for the Logitech-closed mode: on each listed device, every divertable control that is
+    /// diverted is released to its built-in behaviour, except <paramref name="except"/> (controls Logi Cool J routes itself).
+    /// </summary>
+    public ControlReleaseService(IHidProvider provider, IReadOnlyList<ushort> productIds, IReadOnlyCollection<ReleasedControl> except, Action<string, string> diag, TimeSpan? interval = null)
+        : this(provider, productIds.Select(p => new ReleasedControl(p, AllControls)).ToList(), diag, interval)
+    {
+        _except = except.ToHashSet();
+    }
+
+    /// <summary>Placeholder CID meaning "every divertable control on this device".</summary>
+    private const ushort AllControls = 0xFFFF;
+    private readonly HashSet<ReleasedControl> _except = new();
+
+    private async Task<IReadOnlyList<ushort>> ExpandAsync(Device dev, ushort pid, IEnumerable<ushort> cids)
+    {
+        var list = cids.Where(c => c != AllControls).ToList();
+        if (!cids.Contains(AllControls)) return list;
+        var count = (await dev.Client.RequestAsync(dev.ReprogIndex, 0, null, Timeout, CancellationToken.None).ConfigureAwait(false))[0];
+        for (var i = 0; i < count; i++)
+        {
+            var info = await dev.Client.RequestAsync(dev.ReprogIndex, 1, new[] { (byte)i }, Timeout, CancellationToken.None).ConfigureAwait(false);
+            var cid = (ushort)((info[0] << 8) | info[1]);
+            if ((info[4] & 0x20) != 0 && !_except.Contains(new ReleasedControl(pid, cid))) list.Add(cid);
+        }
+        return list;
+    }
+
     public bool Active => _active;
 
     /// <summary>Starts (release + periodic re-check) or stops (restore what was found) the release.</summary>
@@ -82,11 +110,12 @@ public sealed class ControlReleaseService : IAsyncDisposable
                 if (dev == null) continue;
                 try
                 {
-                    foreach (var c in group)
+                    foreach (var cid in await ExpandAsync(dev, group.Key, group.Select(c => c.Cid)).ConfigureAwait(false))
                     {
+                        var c = new ReleasedControl(group.Key, cid);
                         var now = await ReadAsync(dev, c.Cid).ConfigureAwait(false);
                         if ((now.Flags & Hidpp.DivertBit) == 0) continue;
-                        dev.Originals[c.Cid] = now; // keep what Logitech had, to put back later
+                        dev.Originals.TryAdd(c.Cid, now); // keep what Logitech had first, to put back later
                         await dev.Client.RequestAsync(dev.ReprogIndex, Hidpp.ReprogSetCidReporting,
                             Hidpp.SetCidReporting(c.Cid, new CidReporting((byte)(Hidpp.DivertValidBit | RawXyValid), 0, 0)), Timeout, CancellationToken.None).ConfigureAwait(false);
                         _diag("info", $"Released control 0x{c.Cid:X4} on device {group.Key:X4} from Logitech diversion.");

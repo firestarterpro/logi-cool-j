@@ -35,6 +35,10 @@ public sealed class DashboardApi
     private readonly Action? _shutdown;
     private readonly Func<InputLayerService?> _input;
     private readonly AppSettingsStore? _appSettings;
+    /// <summary>Logitech closed mode hooks (null in headless/test hosts).</summary>
+    public Func<object>? LogitechStatus { get; set; }
+    public Func<Task<bool>>? CloseLogitech { get; set; }
+    public Func<Task>? HandBackLogitech { get; set; }
 
     public DashboardApi(LogiRuntime rt, string token, SwitchableHardware hardware, HardwareFactory factory, Action? shutdown, Func<InputLayerService?>? input = null, AppSettingsStore? appSettings = null)
     {
@@ -210,6 +214,14 @@ public sealed class DashboardApi
         {
             var store = _appSettings ?? throw new ArgumentException("App settings are not available in this host.");
             return Results.Json(store.Update(s => s with { CloseToTray = b.CloseToTray ?? s.CloseToTray }), Json);
+        });
+        api.MapGet("/logitech/closed", () => Results.Json(LogitechStatus?.Invoke() ?? new { available = false, closed = false, problem = (string?)null }, Json));
+        // Closing always goes through the owner confirmation dialog on the desktop; the API cannot skip it.
+        api.MapPost("/logitech/closed", async (LogitechClosedBody b) =>
+        {
+            if (b.Closed) { var ok = CloseLogitech != null && await CloseLogitech(); return Results.Json(new { confirmed = ok, status = LogitechStatus?.Invoke() }, Json); }
+            if (HandBackLogitech != null) await HandBackLogitech();
+            return Results.Json(new { confirmed = true, status = LogitechStatus?.Invoke() }, Json);
         });
         api.MapPost("/shutdown", () => { _shutdown?.Invoke(); return Results.Ok(); });
     }

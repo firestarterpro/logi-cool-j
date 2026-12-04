@@ -4,11 +4,13 @@ import { Card, Chip, Toast, type PageProps } from '../components';
 import { useToast } from '../hooks';
 
 type AppSettings = { closeToTray: boolean };
+type LogitechClosed = { available: boolean; closed: boolean; problem: string | null };
 type InputStatus = { configured: boolean; running: boolean; enabled: boolean; disabledReason: string | null; bindings: number; gestures: number; issues: string[]; lastTrigger: string | null };
 
 export function SettingsPage(_: PageProps) {
   const [app, setApp] = useState<AppSettings | null>(null);
   const [input, setInput] = useState<InputStatus | null>(null);
+  const [logi, setLogi] = useState<LogitechClosed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
@@ -16,6 +18,7 @@ export function SettingsPage(_: PageProps) {
     try {
       setApp(await api.get<AppSettings>('/app-settings'));
       setInput(await api.get<InputStatus>('/input/status'));
+      setLogi(await api.get<LogitechClosed>('/logitech/closed'));
     } catch (e) { setError((e as Error).message); }
   }
   useEffect(() => { void load(); }, []);
@@ -27,6 +30,14 @@ export function SettingsPage(_: PageProps) {
   async function setLayer(on: boolean) {
     try { setInput(await api.post<InputStatus>('/input/enabled', { enabled: on })); }
     catch (e) { toast.show((e as Error).message, 'bad'); }
+  }
+
+  async function setClosed(closed: boolean) {
+    try {
+      const r = await api.post<{ confirmed: boolean; status: LogitechClosed }>('/logitech/closed', { closed });
+      setLogi(r.status);
+      toast.show(closed ? (r.confirmed ? 'Logitech is closed and kept closed until Hand Back.' : 'Cancelled: Logitech keeps running.') : 'Logitech handed back.', r.confirmed ? 'ok' : 'info');
+    } catch (e) { toast.show((e as Error).message, 'bad'); }
   }
 
   if (error) return <p class="error">{error}</p>;
@@ -42,6 +53,18 @@ export function SettingsPage(_: PageProps) {
             <span><strong>Close to tray</strong>
               <div class="muted small">Off: the close button quits Logi Cool J. On: the close button asks whether to keep it running in the tray.</div></span>
           </label>
+        </Card>
+        <Card title="Logitech software">
+          {logi?.available ? (
+            <div>
+              <div class="row"><Chip kind={logi.closed ? 'warn' : 'ok'}>{logi.closed ? 'closed by Logi Cool J' : 'running'}</Chip></div>
+              {logi.problem ? <div class="small"><Chip kind="warn">note</Chip> {logi.problem}</div> : null}
+              <div class="muted small">Closing Logitech keeps Options+ and Logi Plugin Service closed until Hand Back. A confirmation on the desktop lists exactly what stops. Quitting Logi Cool J always starts Logitech again.</div>
+              {logi.closed
+                ? <button onClick={() => void setClosed(false)} data-testid="logitech-handback">Hand back to Logitech</button>
+                : <button onClick={() => void setClosed(true)} data-testid="logitech-close">Close Logitech…</button>}
+            </div>
+          ) : <p class="muted">Not available in this host.</p>}
         </Card>
         <Card title="Keyboard / mouse layer">
           {input ? (
