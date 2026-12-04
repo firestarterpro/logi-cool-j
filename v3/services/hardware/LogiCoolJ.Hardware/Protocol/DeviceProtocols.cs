@@ -77,6 +77,9 @@ public static class KeypadProtocol
         "LogiPluginService", "LogiPluginServiceExt", "LogiPluginServiceTool",
     };
 
+    /// <summary>The Logi Plugin Service processes that drive the Creative Console (Keypad LCD / Dialpad) under Options+.</summary>
+    public static string[] LogitechPluginServiceNames { get; } = { "LogiPluginService", "LogiPluginServiceExt", "LogiPluginServiceTool" };
+
     public static ControlId PageKey(ushort cid) => new(ControlKind.PageKey, cid == PageKeyNextCid ? 1 : 0);
 
     /// <summary>Col02 key state report: 13 FF 02 00, byte 5 == 1, at least 32 bytes; held LCD keys are bytes 6.. with values 1-9.</summary>
