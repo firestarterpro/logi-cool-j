@@ -19,15 +19,16 @@ Branch: `v1/integration` (draft PR #11). Owner-specific config and device eviden
   Options+ does **not** release it; Options+ re-injects it as an instant down+up (1 ms apart) on release, so a hold never
   reaches Windows. Options+ also re-injects wheel scrolling, and its keystroke actions arrive without the injected flag.
 - Un-diverting the Lift's Back button (CID 0x0053) stuck for 5+ minutes with Options+ running.
-- **Open:** after un-diverting, a check saw no native XButton1 from Back. Either the owner did not press it during the check,
-  or the Lift sends nothing natively for an un-diverted Back over Bluetooth. Back was re-diverted (Options+ works again).
+- Un-diverted Back produced **no** native XButton1 while the owner held it (owner confirmed). Back was re-diverted.
+- `remapForeignInjected: true` turned Options+'s instant Back click into the gesture click slot (stray Enter).
 
-## Next step (decide from the open question)
-- If native XButton1 arrives once un-diverted: enable `releaseFromLogitech` for B031/0053 in the private input.json; gestures work.
-- If not: implement an HID++ gesture source. Keep Back diverted, set Options+ Back to "Do nothing", read the diverted-button
-  notification (feature 0x1B04 event, held CIDs) from the shared FF43 collection for press/release timing, use the existing
-  low-level mouse hook for movement and to freeze the pointer while held. Feed `RemapEngine` the same Down/Up/Move events
-  (a new `InputEvent` source flag, not a second engine).
+## Status and next step (owner decision 2026-12-04 06:36 UTC)
+- Lift gestures are **unresolved**. Keep Options+ behaviour; no Options+ setting changes, no control release, no further live
+  checks, no experimental mouse build installed until the design is reviewed.
+- Accepted: app install, icon, Settings page, close behaviour.
+- Owner profile: keyboard/mouse layer disabled, `releaseFromLogitech` removed (private repo `private/input-layer`).
+- Next: review `v3/docs/LIFT_GESTURE_ASSESSMENT.md` (HID++ listen-only Stage A). Only after approval: implement
+  `LiftGestureSource` reading 0x1B04 diverted-button and raw-XY events from the shared FF43 collection, feeding `RemapEngine`.
 
 ## Rules that matter here
 - Build with `--disable-build-servers -nodeReuse:false`, then `dotnet build-server shutdown`.

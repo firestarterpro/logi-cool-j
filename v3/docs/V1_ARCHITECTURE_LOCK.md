@@ -113,3 +113,9 @@ Options+ implements the owner's keyboard/mouse customisations by diverting contr
 | D25 | Safety | Off by default; kill chord, tray, API, disable file, env var, quit; own-injection tag; held-state release on sleep/lock/disable. | The layer controls the primary keyboard and mouse. |
 | D26 | Creative Console | Unchanged (D10, D17-D21). The input layer never opens the Keypad or Dialpad. | Different transport and purpose. |
 | D27 | HID++ divert source | Designed, not enabled. Needed only for controls Windows cannot see or consume (for example a Lock key that sends Win+L). | Device writes and Options+ conflict need an explicit owner choice. |
+
+## Addendum 2026-12-04 (evening): Lift gestures unresolved
+
+| # | Decision | Choice | Why |
+|---|---|---|---|
+| D28 | Lift gesture path | D23 (Windows hook gesture button) does **not** work while Options+ manages the Lift; `releaseFromLogitech` is withdrawn. Next proposal: HID++ listen-only gesture source (Stage A), self-divert only once Options+ is gone (Stage B). Not implemented; awaiting review. | Evidence E1-E8 in `LIFT_GESTURE_ASSESSMENT.md`. Owner decision: keep Options+ behaviour, no further live checks until reviewed. |

@@ -1,5 +1,8 @@
 # First-party keyboard and mouse layer
 
+> **Lift gestures: unresolved (2026-12-04).** The hook-based gesture button cannot see a held button while Options+ manages
+> the Lift. Evidence and the proposed HID++ listen-only design: `LIFT_GESTURE_ASSESSMENT.md` (D28).
+
 Status: implemented on `v1/integration` (2026-12-04). Owner configuration lives in the private profile; this file and
 `local.example/profile/input.json` are synthetic.
 
@@ -51,7 +54,7 @@ Options while Options+ is running:
 1. `"remapForeignInjected": true` lets the layer act on what Options+ injects. Works only when Options+ injects the press and
    the release at the real times (unverified for gesture holds).
 2. Stop Options+ managing the device (quit Options+ or remove the device from it); the firmware then reports controls natively.
-3. **`releaseFromLogitech` (implemented):** while the layer is on, Logi Cool J clears the divert bit on the listed controls
+3. **`releaseFromLogitech` (experimental, withdrawn for the Lift, see `LIFT_GESTURE_ASSESSMENT.md`):** while the layer is on, Logi Cool J clears the divert bit on the listed controls
    (non-persistent HID++ setCidReporting) and re-checks every 3 s, so reconnects, sleep and Options+ re-applying its settings
    are undone. When the layer turns off (tray, kill chord, quit) the divert is put back and Options+ handles the control again.
    Example: `"releaseFromLogitech": [{ "productId": "B031", "controls": ["0053"] }]`. Find control ids with
