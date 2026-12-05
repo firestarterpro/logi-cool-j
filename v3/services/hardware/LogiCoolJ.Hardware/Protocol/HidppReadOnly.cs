@@ -63,6 +63,7 @@ public static class HidppReadOnlyGate
         new(0x2110, 0, "SmartShift.GetRatchetMode", Source: "Solaar settings_templates.py"),
         new(0x2111, 0, "SmartShiftEnhanced.GetCapabilities", Source: "Solaar settings_templates.py"),
         new(0x2111, 1, "SmartShiftEnhanced.GetRatchetMode", Source: "Solaar settings_templates.py"),
+        new(0x2130, 0, "LowResWheel.GetWheelReporting (bit0 = diverted to HID++)", Source: "Solaar settings_templates.py LowresMode read_fnid 0x00"),
         new(0x2121, 0, "HiResWheel.GetCapability", Source: "Solaar settings_templates.py"),
         new(0x2121, 1, "HiResWheel.GetWheelMode", Source: "Solaar settings_templates.py HiresSmooth* read_fnid 0x10"),
         new(0x2201, 0, "AdjustableDPI.GetSensorCount", Source: "Solaar hidpp20.py"),

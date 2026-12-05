@@ -18,6 +18,7 @@ return cmd switch
     "listen" when args.Length >= 3 => await Listen.RunAsync(Convert.ToUInt16(args[1], 16), Convert.ToUInt16(args[2], 16), args.Length > 3 && int.TryParse(args[3], out var ls) ? Math.Clamp(ls, 5, 120) : 30, 40),
     "features" => await Features.RunAsync(args.Skip(1).ToArray()),
     "windows-power" => WindowsPower.Run(),
+    "wheel" when args.Length >= 2 => await Wheel.RunAsync(Convert.ToUInt16(args[1], 16), args.Length > 2 ? args[2] : null),
     "settings" => await SettingsCli.RunAsync(args.Skip(1).ToArray()),
     "watch" => Watch.Run(args.Length > 1 && int.TryParse(args[1], out var s) ? Math.Clamp(s, 3, 120) : 20),
     _ => Usage(),
@@ -25,6 +26,6 @@ return cmd switch
 
 static int Usage()
 {
-    Console.WriteLine("usage: LogiCoolJ.InputProbe features [--pid B35B,B031,C354,BC00|all] [--json <path>] | windows-power | settings list|apply-power-fix|restore [id|all] | inventory [--pid B35B,B031] | watch [seconds] | undivert <pid> <cid> | redivert <pid> <cid>");
+    Console.WriteLine("usage: LogiCoolJ.InputProbe features [--pid B35B,B031,C354,BC00|all] [--json <path>] | windows-power | settings list|apply-power-fix|restore [id|all] | inventory [--pid B35B,B031] | watch [seconds] | wheel <pid> [native|hidpp] | undivert <pid> <cid> | redivert <pid> <cid>");
     return 2;
 }

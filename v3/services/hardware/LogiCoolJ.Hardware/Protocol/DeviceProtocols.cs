@@ -6,6 +6,7 @@ namespace LogiCoolJ.Hardware.Protocol;
 public static class Hidpp
 {
     public const ushort FeatureReprog = 0x1B04;        // CID reporting / divert
+    public const ushort FeatureLowResWheel = 0x2130;   // wheel reporting: fn0 get, fn1 set, bit0 = diverted to HID++
     public const ushort FeatureBrightness = 0x8040;    // Keypad backlight
     public const ushort FeatureBattery = 0x1004;       // Unified battery
     public const ushort FeatureDialpadEncoder = 0x4610;
