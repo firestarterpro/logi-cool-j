@@ -35,6 +35,10 @@ public sealed class ControlReleaseService : IAsyncDisposable
         public required CancellationTokenSource ReaderStop { get; init; }
         public byte ReprogIndex { get; set; }
         public Dictionary<ushort, CidReporting> Originals { get; } = new();
+        /// <summary>LOWRES_WHEEL index (0x2130) when present; only used in the Logitech-closed form.</summary>
+        public byte? WheelIndex { get; set; }
+        /// <summary>Wheel reporting byte found before we sent the wheel back to Windows.</summary>
+        public byte? WheelOriginal { get; set; }
     }
 
     public ControlReleaseService(IHidProvider provider, IReadOnlyList<ReleasedControl> controls, Action<string, string> diag, TimeSpan? interval = null)
@@ -54,7 +58,7 @@ public sealed class ControlReleaseService : IAsyncDisposable
 
     /// <summary>Placeholder CID meaning "every divertable control on this device".</summary>
     private const ushort AllControls = 0xFFFF;
-    private readonly HashSet<ReleasedControl> _except = new();
+    private readonly HashSet<ReleasedControl>? _except;
 
     private async Task<IReadOnlyList<ushort>> ExpandAsync(Device dev, ushort pid, IEnumerable<ushort> cids)
     {
@@ -65,7 +69,7 @@ public sealed class ControlReleaseService : IAsyncDisposable
         {
             var info = await dev.Client.RequestAsync(dev.ReprogIndex, 1, new[] { (byte)i }, Timeout, CancellationToken.None).ConfigureAwait(false);
             var cid = (ushort)((info[0] << 8) | info[1]);
-            if ((info[4] & 0x20) != 0 && !_except.Contains(new ReleasedControl(pid, cid))) list.Add(cid);
+            if ((info[4] & 0x20) != 0 && !(_except?.Contains(new ReleasedControl(pid, cid)) ?? false)) list.Add(cid);
         }
         return list;
     }
@@ -120,6 +124,7 @@ public sealed class ControlReleaseService : IAsyncDisposable
                             Hidpp.SetCidReporting(c.Cid, new CidReporting((byte)(Hidpp.DivertValidBit | RawXyValid), 0, 0)), Timeout, CancellationToken.None).ConfigureAwait(false);
                         _diag("info", $"Released control 0x{c.Cid:X4} on device {group.Key:X4} from Logitech diversion.");
                     }
+                    await ReleaseWheelAsync(dev, group.Key).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is IOException or TimeoutException or HidppException or ObjectDisposedException)
                 {
@@ -131,6 +136,20 @@ public sealed class ControlReleaseService : IAsyncDisposable
     }
 
     private const byte RawXyValid = 0x20;
+
+    /// <summary>
+    /// Logitech-closed form only: Options+ diverts the wheel to HID++ (smooth scrolling) and re-injects it. With Options+ closed a
+    /// diverted wheel scrolls nothing, so the wheel goes back to Windows (LOWRES_WHEEL fn1 bit0 = 0, not persistent).
+    /// </summary>
+    private async Task ReleaseWheelAsync(Device dev, ushort pid)
+    {
+        if (dev.WheelIndex is not { } wi) return;
+        var now = (await dev.Client.RequestAsync(wi, 0, null, Timeout, CancellationToken.None).ConfigureAwait(false))[0];
+        if ((now & 0x01) == 0) return;
+        dev.WheelOriginal ??= now;
+        await dev.Client.RequestAsync(wi, 1, new[] { (byte)(now & ~0x01) }, Timeout, CancellationToken.None).ConfigureAwait(false);
+        _diag("info", $"Sent the wheel on device {pid:X4} back to Windows (Logitech had it diverted).");
+    }
 
     private async Task RestoreAllAsync()
     {
@@ -154,6 +173,19 @@ public sealed class ControlReleaseService : IAsyncDisposable
                     }
                 }
                 dev.Originals.Clear();
+                if (dev.WheelIndex is { } wi && dev.WheelOriginal is { } wo)
+                {
+                    try
+                    {
+                        await dev.Client.RequestAsync(wi, 1, new[] { wo }, Timeout, CancellationToken.None).ConfigureAwait(false);
+                        _diag("info", $"Handed the wheel on device {pid:X4} back to Logitech.");
+                    }
+                    catch (Exception ex) when (ex is IOException or TimeoutException or HidppException or ObjectDisposedException)
+                    {
+                        _diag("warning", $"Could not hand the wheel on device {pid:X4} back ({ex.Message}); Options+ re-applies it on start.");
+                    }
+                    dev.WheelOriginal = null;
+                }
             }
             foreach (var pid in _devices.Keys.ToList()) await CloseAsync(pid).ConfigureAwait(false);
         }
@@ -189,6 +221,7 @@ public sealed class ControlReleaseService : IAsyncDisposable
             var table = await HidppFeatureTable.LoadAsync(client, Timeout, CancellationToken.None).ConfigureAwait(false);
             if (!table.TryGetIndex(Hidpp.FeatureReprog, out var idx)) { await DisposeDevice(dev).ConfigureAwait(false); return null; }
             dev.ReprogIndex = idx;
+            if (_except != null && table.TryGetIndex(Hidpp.FeatureLowResWheel, out var wheel)) dev.WheelIndex = wheel;
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or HidppException)
         {

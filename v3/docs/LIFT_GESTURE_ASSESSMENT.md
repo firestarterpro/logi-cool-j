@@ -102,3 +102,11 @@ only worked while Options+'s divert lingered in the Lift; after a Lift wake or r
 - Tests: `ControlClaimTests` click-only divert, Options+-running hand-off, wake/reconnect re-route.
 - Smallest physical observation left: with Logitech closed and the layer on, switch the Lift off and on once, then press
   Forward once (dictation toggles) and the top button once (snipping overlay). Everything before that is covered by the suite.
+
+## Wheel with Logitech closed (2026-12-05)
+
+Owner report: after closing Logitech the Lift wheel stopped scrolling. Read-only check: LOWRES_WHEEL (0x2130) fn0 returned 0x01,
+i.e. Options+ had diverted the wheel to HID++ (E3: it re-injects scrolling), and the divert outlives its process. Fixed live with
+`InputProbe wheel B031 native` (fn1 0x00, readback confirmed). Permanent fix (D34): the Logitech-closed `ControlReleaseService`
+also sends a diverted wheel back to Windows on every pass and hands the original byte back on Hand Back. Documented setter
+(Solaar LowresMode), not persistent: Tier 1. The layer-only release form never touches the wheel.

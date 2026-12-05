@@ -106,4 +106,32 @@ public class LogitechClosedTests
         Assert.Equal(0x01, mouse.Cids[0x0052].Flags & 0x01);
         Assert.Equal(0x01, mouse.Cids[0x0056].Flags & 0x01);
     }
+
+    [Fact]
+    public async Task Closing_logitech_sends_a_diverted_wheel_back_to_windows_and_hand_back_restores_it()
+    {
+        var hid = new FakeHidProvider();
+        var mouse = new FakeMouse { Wheel = 0x01 }; // Options+ smooth scrolling: wheel diverted to HID++
+        mouse.Cids[0x0053] = (0x11, 0x53, 0);
+        hid.Add(mouse, FakeMouse.Infos());
+        var r = new ControlReleaseService(hid, new ushort[] { 0xB031 }, new[] { new ReleasedControl(0xB031, 0x0053) }, (_, _) => { }, TimeSpan.FromHours(1));
+        await r.CheckAsync();
+        Assert.Equal(0x00, mouse.Wheel & 0x01);
+        await r.SetActiveAsync(true);
+        await r.SetActiveAsync(false);
+        Assert.Equal(0x01, mouse.Wheel & 0x01);
+    }
+
+    [Fact]
+    public async Task Layer_release_form_never_touches_the_wheel()
+    {
+        var hid = new FakeHidProvider();
+        var mouse = new FakeMouse { Wheel = 0x01 };
+        mouse.Cids[0x0053] = (0x01, 0x53, 0);
+        hid.Add(mouse, FakeMouse.Infos());
+        var r = new ControlReleaseService(hid, new[] { new ReleasedControl(0xB031, 0x0053) }, (_, _) => { }, TimeSpan.FromHours(1));
+        await r.CheckAsync();
+        Assert.Equal(0x01, mouse.Wheel);
+        Assert.DoesNotContain(mouse.Log, l => l.StartsWith("set wheel"));
+    }
 }

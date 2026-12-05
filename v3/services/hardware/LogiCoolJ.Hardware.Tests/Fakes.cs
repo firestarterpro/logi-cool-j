@@ -294,7 +294,9 @@ internal sealed class FakeDialpad : HidppFake
 /// <summary>A Bluetooth mouse with REPROG_CONTROLS_V4 only (Lift-like), for the control release service.</summary>
 internal sealed class FakeMouse : HidppFake
 {
-    public override ushort[] FeatureIds { get; } = { 0x0001, 0x1B04 };
+    public override ushort[] FeatureIds { get; } = { 0x0001, 0x1B04, 0x2130 };
+    /// <summary>LOWRES_WHEEL reporting byte (bit0 = diverted to HID++).</summary>
+    public byte Wheel;
     public static HidCollectionInfo[] Infos(string tag = "m") => new[]
     {
         new HidCollectionInfo("fake://" + tag + "/col01", 0x046D, 0xB031, 1, 0x0001, 0x0002, 8, 0),
@@ -306,6 +308,13 @@ internal sealed class FakeMouse : HidppFake
         c.OnWrite = req =>
         {
             if (HandleCommon(c, req) || Silent) return;
+            if (req[2] == IndexOf(Hidpp.FeatureLowResWheel))
+            {
+                var wf = req[3] >> 4;
+                if (wf == 1) { Wheel = req[4]; Log.Add($"set wheel {Wheel:X2}"); }
+                Answer(c, req, new[] { Wheel });
+                return;
+            }
             // REPROG_CONTROLS_V4 getCount (fn 0) / getCidInfo (fn 1): every control in Cids is divertable (flags 0x20).
             if (req[2] == IndexOf(Hidpp.FeatureReprog))
             {
