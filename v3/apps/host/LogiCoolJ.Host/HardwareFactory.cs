@@ -62,23 +62,21 @@ public sealed class HardwareFactory
 
     private SwitchableHardware Guarded(SwitchableHardware h) { h.StartGuard = ClaimRefusal; return h; }
 
+    /// <summary>Set by the host once diagnostics exist: level, component, code, message.</summary>
+    public Action<LogiCoolJ.Contracts.Runtime.DiagnosticLevel, string, string, string>? Recorder { get; set; }
+
+    private TakeoverCoordinator? _takeover;
+    private TakeoverCoordinator Coordinator => _takeover ??= new TakeoverCoordinator(Hardware, LogitechProcesses,
+        () => new DirectHardwareService(diagnostics: _log), () => ExplicitDirect) { Record = (l, c, k, m) => Recorder?.Invoke(l, c, k, m) };
+
     /// <summary>
-    /// Take over from Logitech: refused while any Logitech process runs (the owner closes Options+ first). Works again after a
-    /// hand back, because "already direct" means the devices are actually claimed, not just that the mode string says direct.
+    /// Take over from Logitech: waits at most ~6 s for Logitech processes that are still visible right after the owner's close,
+    /// refuses if they remain, then claims once. Success means a device is actually Claimed (see TakeoverCoordinator).
     /// </summary>
-    public async Task<(bool Ok, string Message)> TakeOverAsync()
-    {
-        if (Hardware.Mode == "direct" && !Hardware.Released) return (true, "Already in direct mode.");
-        var refusal = ClaimRefusal();
-        if (refusal is not null) return (false, refusal);
-        try
-        {
-            if (Hardware.Mode == "direct") await Hardware.StartAsync(CancellationToken.None); // released earlier: claim the same service again
-            else await Hardware.SwitchAsync(new DirectHardwareService(diagnostics: _log), "direct", CancellationToken.None);
-        }
-        catch (InvalidOperationException ex) { return (false, ex.Message); }
-        return (true, "Direct mode. Use Hand back to Logitech to release the devices.");
-    }
+    public Task<TakeoverResult> TakeOverAsync() => Coordinator.TakeOverAsync();
+
+    /// <summary>Non-sensitive discovery report (no claim).</summary>
+    public HardwareDiscoveryReport Discovery() => Hardware.DescribeDiscovery(LogitechProcesses());
 
     public async Task<string> BackToSimulatorAsync()
     {

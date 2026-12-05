@@ -164,7 +164,8 @@ public sealed class DashboardApi
         hw.MapPost("/connect", (DeviceBody b) => { Simulator().Connect(ParseKind(b.Kind)); return Results.Ok(); });
         hw.MapPost("/disconnect", (DeviceBody b) => { Simulator().Disconnect(ParseKind(b.Kind)); return Results.Ok(); });
         hw.MapPost("/release", async () => Results.Ok(new { message = await _rt.Recovery.RunAsync("release-hardware", default) }));
-        hw.MapPost("/takeover", async () => { var (ok, msg) = await _factory.TakeOverAsync(); return Results.Json(new { ok, message = msg, mode = _mode }, Json); });
+        hw.MapPost("/takeover", async () => { var r = await _factory.TakeOverAsync(); return Results.Json(new { ok = r.Ok, message = r.Message, mode = _mode, discovery = r.Discovery }, Json); });
+        hw.MapGet("/discovery", () => Results.Json(_factory.Discovery(), Json));
         hw.MapPost("/to-simulator", async () => Results.Ok(new { message = await _factory.BackToSimulatorAsync(), mode = _mode }));
         hw.MapPost("/reconnect", async () => Results.Ok(new { message = await _rt.Recovery.RunAsync("reconnect-hardware", default) }));
 
@@ -340,7 +341,7 @@ public sealed class DashboardApi
         var issues = p.Issues.Where(i => i.Severity != "info").ToList();
         await Task.CompletedTask;
         var lp = HardwareFactory.LogitechProcesses();
-        return new StateDto("0.1.0", _mode, lp, (_mode != "direct" || _hardware.Released) && lp.Count == 0, _rt.Root.Root, true, "Loopback only. No outbound network calls are made.",
+        return new StateDto("0.1.0", _mode, lp, (_mode != "direct" || _hardware.Released || !_hardware.Devices.Any(d => d.State == ConnectionState.Claimed)) && lp.Count == 0, _rt.Root.Root, true, "Loopback only. No outbound network calls are made.",
             Devices(), providers,
             new PrivacyStateDto(p.Privacy.OutboundEnabled, "local", p.Privacy.ConfidentialPatterns.Count,
                 p.Privacy.OutboundEnabled ? "An outbound route is enabled; every send needs your review." : "No outbound AI route is enabled. Text stays on this machine."),

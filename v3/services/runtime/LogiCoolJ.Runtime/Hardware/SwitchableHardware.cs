@@ -6,7 +6,7 @@ namespace LogiCoolJ.Runtime.Hardware;
 /// Stable <see cref="IHardwareService"/> the runtime holds while the underlying service changes (simulator now, direct
 /// after the owner closes Options+ and chooses Take over). Forwards events and calls to the active service.
 /// </summary>
-public sealed class SwitchableHardware : IHardwareService
+public sealed class SwitchableHardware : IHardwareService, IDiscoverableHardware
 {
     private readonly object _gate = new();
     private IHardwareService _active;
@@ -42,6 +42,17 @@ public sealed class SwitchableHardware : IHardwareService
         await Active.StopAsync(ct).ConfigureAwait(false);
         Released = true;
     }
+    /// <summary>Runs a claim pass now when the active service supports it; otherwise starts it (guarded) like a take-over.</summary>
+    public async Task DiscoverNowAsync(CancellationToken ct)
+    {
+        if (Active is IDiscoverableHardware d) await d.DiscoverNowAsync(ct).ConfigureAwait(false);
+        else await StartAsync(ct).ConfigureAwait(false);
+        Released = false;
+    }
+
+    public HardwareDiscoveryReport DescribeDiscovery(IReadOnlyList<string> logitechProcesses) =>
+        Active is IDiscoverableHardware d ? d.DescribeDiscovery(logitechProcesses) : HardwareDiscoveryReport.Empty(logitechProcesses);
+
     public Task<RenderResult> RenderAsync(RenderBatch batch, CancellationToken ct) => Active.RenderAsync(batch, ct);
     public Task<RenderResult?> RepaintAsync(string deviceId, CancellationToken ct) => Active.RepaintAsync(deviceId, ct);
 

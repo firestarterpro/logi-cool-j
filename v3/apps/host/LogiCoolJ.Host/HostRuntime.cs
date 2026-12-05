@@ -47,6 +47,7 @@ public sealed class HostRuntime : IAsyncDisposable
         var injector = new SendInputInjector();
         var rt = new LogiRuntime(new RuntimeOptions { DataRoot = root, Hardware = hw, StartHardware = !factory.StartedAlready });
         await rt.StartAsync();
+        factory.Recorder = (level, comp, code, msg) => rt.Diagnostics.Record(level, comp, code, msg);
         lock (startupLog)
             foreach (var m in startupLog)
                 rt.Diagnostics.Record(LogiCoolJ.Contracts.Runtime.DiagnosticLevel.Info, "hardware", m.Contains("explicit --direct") ? "hardware.explicit-direct" : "hardware.note", m);

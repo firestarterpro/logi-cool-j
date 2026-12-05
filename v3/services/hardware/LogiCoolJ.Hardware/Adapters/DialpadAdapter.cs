@@ -30,14 +30,17 @@ public sealed class DialpadAdapter : AdapterBase
             new ControlId(ControlKind.Button, 2), new ControlId(ControlKind.Button, 3),
         });
 
+    /// <summary>Preferred usage FF43:0202; fallback as the probes did: any FF43 collection with a 20-byte output report. Shared with the discovery report.</summary>
+    public static HidCollectionInfo? SelectCollection(IEnumerable<HidCollectionInfo> dialpadInterfaces) =>
+        dialpadInterfaces.FirstOrDefault(i => i.UsagePage == DialpadProtocol.VendorUsagePage && i.Usage == DialpadProtocol.HidppUsage)
+        ?? dialpadInterfaces.FirstOrDefault(i => i.UsagePage == DialpadProtocol.VendorUsagePage && i.OutputReportLength == 20);
+
     public override async Task ClaimAsync(CancellationToken ct)
     {
         if (_claimed) return;
         var mine = Provider.Enumerate().Where(i => i.VendorId == DialpadProtocol.VendorId && i.ProductId == DialpadProtocol.ProductId).ToList();
         if (mine.Count == 0) throw new HardwareClaimException("Dialpad not present.", notPresent: true);
-        // Preferred: usage FF43:0202. Fallback as the probes did: any FF43 collection with a 20-byte output report.
-        var info = mine.FirstOrDefault(i => i.UsagePage == DialpadProtocol.VendorUsagePage && i.Usage == DialpadProtocol.HidppUsage)
-                   ?? mine.FirstOrDefault(i => i.UsagePage == DialpadProtocol.VendorUsagePage && i.OutputReportLength == 20);
+        var info = SelectCollection(mine);
         if (info == null) throw new HardwareClaimException("Dialpad has no HID++ vendor collection.");
 
         ResetLost();

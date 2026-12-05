@@ -145,3 +145,37 @@ public interface IHardwareSimulator : IHardwareService
     /// <summary>Last frame per tile, for previews and assertions.</summary>
     IReadOnlyDictionary<int, Bitmap32> CurrentTiles(string deviceId);
 }
+
+// ---- discovery report (non-sensitive: no device paths, no serials) ----
+
+/// <summary>A Logitech (VID 046D) HID interface as the direct adapters see it. Usage is "PAGE:USAGE" in hex.</summary>
+public sealed record HidInterfaceReport(string Pid, string Usage, int Collection, string Role);
+
+/// <summary>An interface or claim attempt a direct adapter did not accept. Adapter is null for an interface no adapter wants.</summary>
+public sealed record HidRejectionReport(string? Adapter, string? Pid, string? Usage, int? Collection, string Reason);
+
+public sealed record SlotReport(string Id, string Kind, string State, string? Detail);
+
+public sealed record HardwareDiscoveryReport(
+    IReadOnlyList<string> LogitechProcesses,
+    IReadOnlyList<HidInterfaceReport> InterfacesDiscovered,
+    IReadOnlyList<HidInterfaceReport> InterfacesMatched,
+    IReadOnlyList<HidRejectionReport> Rejected,
+    IReadOnlyList<SlotReport> Slots,
+    int DevicesClaimed,
+    bool OptionsPlusMayHoldDevices)
+{
+    public static HardwareDiscoveryReport Empty(IReadOnlyList<string> processes) =>
+        new(processes, Array.Empty<HidInterfaceReport>(), Array.Empty<HidInterfaceReport>(), Array.Empty<HidRejectionReport>(),
+            Array.Empty<SlotReport>(), 0, processes.Count > 0);
+}
+
+/// <summary>Optional capability of a hardware service: run a claim pass now and describe what discovery sees. The simulator need not implement it.</summary>
+public interface IDiscoverableHardware
+{
+    /// <summary>Runs one discovery/claim pass immediately (starts the service when it is not started).</summary>
+    Task DiscoverNowAsync(CancellationToken cancellationToken);
+
+    /// <summary>Read-only snapshot: HID enumeration, adapter matching and slot states. Never claims.</summary>
+    HardwareDiscoveryReport DescribeDiscovery(IReadOnlyList<string> logitechProcesses);
+}

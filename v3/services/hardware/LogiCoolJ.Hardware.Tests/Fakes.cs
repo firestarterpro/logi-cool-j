@@ -318,3 +318,9 @@ internal sealed class FakeMouse : HidppFake
     }
     public void Unplug() { Attached = false; foreach (var col in Collections.ToList()) col.Break(); }
 }
+
+/// <summary>A Logitech receiver-style interface that is not a Creative Console device.</summary>
+internal sealed class FakeOtherLogitech : FakeDevice
+{
+    public static HidCollectionInfo[] Infos() => new[] { new HidCollectionInfo(@"\?\hid#secret-path-1234", 0x046D, 0xC52B, 1, 0xFF00, 0x0001, 20, 20) };
+}

@@ -2,6 +2,7 @@ using LogiCoolJ.Contracts.Hardware;
 using LogiCoolJ.Hardware.Adapters;
 using LogiCoolJ.Hardware.Gestures;
 using LogiCoolJ.Hardware.Hid;
+using LogiCoolJ.Hardware.Protocol;
 using LogiCoolJ.Hardware.Render;
 using LogiCoolJ.Hardware.Time;
 
@@ -13,7 +14,7 @@ namespace LogiCoolJ.Hardware;
 /// Logitech software is only detected and reported (DeviceStatus.Detail), never stopped or reconfigured.
 /// Events are raised on reader/ticker threads.
 /// </summary>
-public sealed class DirectHardwareService : IHardwareService
+public sealed class DirectHardwareService : IHardwareService, IDiscoverableHardware
 {
     public const string KeypadId = "keypad-1", DialpadId = "dialpad-1";
 
@@ -30,6 +31,9 @@ public sealed class DirectHardwareService : IHardwareService
         public DeviceStatus Status = default!;
         public DateTimeOffset NextAttempt;
         public DateTimeOffset LastBattery;
+        /// <summary>Non-sensitive reason of the last failed claim (held by another process, other error); null when none.</summary>
+        public string? LastClaimFailure;
+        public bool LastClaimHeld;
         public readonly SemaphoreSlim Gate = new(1, 1); // serializes claim and release per slot
     }
 
@@ -41,6 +45,7 @@ public sealed class DirectHardwareService : IHardwareService
             Target is { } t ? t.ExecuteAsync(command, ct) : Task.FromResult<(RenderOutcome, string?)>((RenderOutcome.DeviceUnavailable, "Device not claimed."));
     }
 
+    private readonly IHidProvider _provider;
     private readonly IMonotonicClock _clock;
     private readonly TimeSpan _discoveryInterval;
     private readonly Func<IReadOnlyList<string>> _processProbe;
@@ -64,6 +69,7 @@ public sealed class DirectHardwareService : IHardwareService
     {
         _allowClaimWhileLogitech = allowClaimWhileLogitech;
         provider ??= new WindowsHidProvider();
+        _provider = provider;
         _clock = clock ?? SystemClock.Instance;
         _discoveryInterval = discoveryInterval ?? TimeSpan.FromSeconds(2);
         _processProbe = processProbe ?? LogitechProcessDetector.Running;
@@ -165,6 +171,91 @@ public sealed class DirectHardwareService : IHardwareService
 
     public async ValueTask DisposeAsync() => await StopAsync(CancellationToken.None).ConfigureAwait(false);
 
+    // ---- on-demand discovery (Take over) ----
+
+    /// <summary>
+    /// Runs one discovery/claim pass now, under the lifecycle lock when the service is started; starts the service otherwise.
+    /// Slots in a retry back-off are tried immediately. No retries: one pass.
+    /// </summary>
+    public async Task DiscoverNowAsync(CancellationToken cancellationToken)
+    {
+        await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool started;
+        try
+        {
+            started = _cts != null;
+            if (started)
+            {
+                foreach (var s in _slots) if (s.Adapter == null && s.NextAttempt != DateTimeOffset.MaxValue) s.NextAttempt = DateTimeOffset.MinValue;
+                await DiscoverOnce(_cts!.Token).ConfigureAwait(false);
+            }
+        }
+        finally { _lifecycle.Release(); }
+        if (!started) await StartAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Read-only report: Logitech HID interfaces, which adapter matched, rejections with reasons, slot states. No device paths or serials.</summary>
+    public HardwareDiscoveryReport DescribeDiscovery(IReadOnlyList<string> logitechProcesses)
+    {
+        var discovered = new List<HidInterfaceReport>();
+        var matched = new List<HidInterfaceReport>();
+        var rejected = new List<HidRejectionReport>();
+        IReadOnlyList<HidCollectionInfo> all;
+        try { all = _provider.Enumerate(); }
+        catch (Exception ex) { all = Array.Empty<HidCollectionInfo>(); rejected.Add(new(null, null, null, null, "HID enumeration failed: " + ex.GetType().Name)); }
+        var logi = all.Where(i => i.VendorId == KeypadProtocol.VendorId).ToList();
+
+        var keypad = logi.Where(i => i.ProductId == KeypadProtocol.ProductId).ToList();
+        var dialpad = logi.Where(i => i.ProductId == DialpadProtocol.ProductId).ToList();
+        var ksel = KeypadAdapter.Select(keypad);
+        var keypadOk = !ksel.NotPresent && ksel.Problem == null;
+        var dsel = DialpadAdapter.SelectCollection(dialpad);
+
+        foreach (var i in logi)
+        {
+            string role; string? adapter = null; string? reject = null;
+            if (i.ProductId == KeypadProtocol.ProductId)
+            {
+                adapter = "keypad";
+                role = i.CollectionNumber switch { 1 => "keypad.col01-hidpp", 2 => "keypad.col02-keys", 3 => "keypad.col03-lcd", _ => "keypad.other" };
+                if (i.CollectionNumber is < 1 or > 3) reject = "wrong collection (not Col01 to Col03)";
+                else if (!keypadOk) reject = ksel.Problem;
+            }
+            else if (i.ProductId == DialpadProtocol.ProductId)
+            {
+                adapter = "dialpad";
+                var isSel = ReferenceEquals(i, dsel);
+                role = isSel ? "dialpad.hidpp" : "dialpad.other";
+                if (!isSel) reject = "wrong collection (not the HID++ vendor collection)";
+            }
+            else { role = "other"; reject = "not a Creative Console PID"; }
+
+            var rep = new HidInterfaceReport(Pid(i), Usage(i), i.CollectionNumber, role);
+            discovered.Add(rep);
+            if (reject == null) matched.Add(rep); // the role prefix names the adapter
+            else rejected.Add(new(adapter, rep.Pid, rep.Usage, rep.Collection, reject));
+        }
+
+        var slots = new List<SlotReport>();
+        var claimed = 0;
+        var held = false;
+        foreach (var s in _slots)
+        {
+            var st = Volatile.Read(ref s.Status);
+            if (st.State == ConnectionState.Claimed) claimed++;
+            slots.Add(new SlotReport(s.Id, s.Kind.ToString().ToLowerInvariant(), st.State.ToString().ToLowerInvariant(), st.Detail));
+            if (s.LastClaimFailure != null)
+            {
+                held |= s.LastClaimHeld;
+                rejected.Add(new(s.Kind.ToString().ToLowerInvariant(), null, null, null, s.LastClaimFailure));
+            }
+        }
+        return new HardwareDiscoveryReport(logitechProcesses, discovered, matched, rejected, slots, claimed, logitechProcesses.Count > 0 || held);
+    }
+
+    private static string Pid(HidCollectionInfo i) => i.ProductId.ToString("X4");
+    private static string Usage(HidCollectionInfo i) => i.UsagePage.ToString("X4") + ":" + i.Usage.ToString("X4");
+
     // ---- discovery ----
 
     private async Task DiscoveryLoop(CancellationToken ct)
@@ -233,6 +324,7 @@ public sealed class DirectHardwareService : IHardwareService
         catch (HardwareClaimException ex) when (ex.NotPresent)
         {
             await adapter.DisposeAsync().ConfigureAwait(false);
+            s.LastClaimFailure = null; s.LastClaimHeld = false;
             if (s.Status.State is ConnectionState.Faulted or ConnectionState.Connecting) SetStatus(s, ConnectionState.Absent, null, null, null);
             return;
         }
@@ -241,10 +333,13 @@ public sealed class DirectHardwareService : IHardwareService
         {
             try { await adapter.DisposeAsync().ConfigureAwait(false); } catch { }
             s.NextAttempt = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
+            s.LastClaimHeld = ex.InnerException is IOException or UnauthorizedAccessException;
+            s.LastClaimFailure = s.LastClaimHeld ? "already open/held by another process (sharing violation or access denied)" : "claim failed: " + ex.GetType().Name;
             SetStatus(s, ConnectionState.Faulted, null, null, Join(ex.Message, note));
             return;
         }
 
+        s.LastClaimFailure = null; s.LastClaimHeld = false;
         s.Recognizer.Reset(_clock.Ticks); // fresh per-connection gesture state
         s.Adapter = adapter;
         s.LastBattery = DateTimeOffset.UtcNow;

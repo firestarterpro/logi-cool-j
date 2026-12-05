@@ -76,7 +76,7 @@ public static class Program
             open: () => window.ShowAndActivate(),
             handBack: () => { _ = host.Runtime.ReleaseHardwareAsync(); _ = host.HandBackLogitechAsync(); },
             reconnect: () => _ = host.Runtime.Recovery.RunAsync("reconnect-hardware", default),
-            takeOver: async () => { var (ok, msg) = await host.Factory.TakeOverAsync(); System.Windows.MessageBox.Show(msg, "Logi Cool J", System.Windows.MessageBoxButton.OK, ok ? System.Windows.MessageBoxImage.Information : System.Windows.MessageBoxImage.Warning); },
+            takeOver: async () => { var r = await host.Factory.TakeOverAsync(); var (ok, msg) = (r.Ok, r.Message); System.Windows.MessageBox.Show(msg, "Logi Cool J", System.Windows.MessageBoxButton.OK, ok ? System.Windows.MessageBoxImage.Information : System.Windows.MessageBoxImage.Warning); },
             quit: () => { window.Quitting = true; app.Dispatcher.Invoke(() => { window.Close(); app.Shutdown(); }); },
             toggleInput: on => host.InputLayer?.SetEnabled(on),
             toggleCloseToTray: on => host.AppSettings.Update(s => s with { CloseToTray = on }),

@@ -73,21 +73,32 @@ public sealed class KeypadAdapter : AdapterBase, IRenderSink
         Controls: Enumerable.Range(0, 9).Select(i => new ControlId(ControlKind.LcdKey, i))
             .Concat(new[] { new ControlId(ControlKind.PageKey, 0), new ControlId(ControlKind.PageKey, 1) }).ToList());
 
-    public override async Task ClaimAsync(CancellationToken ct)
+    /// <summary>Collection selection and validation shared by ClaimAsync and the discovery report (one matcher).</summary>
+    public readonly record struct Selection(HidCollectionInfo? Col1, HidCollectionInfo? Col2, HidCollectionInfo? Col3, bool NotPresent, string? Problem);
+
+    public static Selection Select(IEnumerable<HidCollectionInfo> all)
     {
-        if (_claimed) return;
-        var all = Provider.Enumerate();
-        var i1 = Find(all, KeypadProtocol.VendorId, KeypadProtocol.ProductId, 1);
-        var i2 = Find(all, KeypadProtocol.VendorId, KeypadProtocol.ProductId, 2);
-        var i3 = Find(all, KeypadProtocol.VendorId, KeypadProtocol.ProductId, 3);
-        if (i1 == null && i2 == null && i3 == null) throw new HardwareClaimException("Keypad not present.", notPresent: true);
-        if (i1 == null || i2 == null || i3 == null)
-            throw new HardwareClaimException("Keypad is missing a vendor collection.");
+        var list = all as IReadOnlyList<HidCollectionInfo> ?? all.ToList();
+        var i1 = Find(list, KeypadProtocol.VendorId, KeypadProtocol.ProductId, 1);
+        var i2 = Find(list, KeypadProtocol.VendorId, KeypadProtocol.ProductId, 2);
+        var i3 = Find(list, KeypadProtocol.VendorId, KeypadProtocol.ProductId, 3);
+        if (i1 == null && i2 == null && i3 == null) return new(null, null, null, true, "Keypad not present.");
+        if (i1 == null || i2 == null || i3 == null) return new(i1, i2, i3, false, "Keypad is missing a vendor collection.");
         if (i1.UsagePage != KeypadProtocol.VendorUsagePage || i1.Usage != KeypadProtocol.Col01Usage
             || i2.UsagePage != KeypadProtocol.VendorUsagePage || i2.Usage != KeypadProtocol.Col02Usage
             || i3.UsagePage != KeypadProtocol.VendorUsagePage || i3.Usage != KeypadProtocol.Col03Usage
             || i3.OutputReportLength != KeypadProtocol.Col03OutputBytes)
-            throw new HardwareClaimException("Keypad collections do not match the expected usages.");
+            return new(i1, i2, i3, false, "Keypad collections do not match the expected usages.");
+        return new(i1, i2, i3, false, null);
+    }
+
+    public override async Task ClaimAsync(CancellationToken ct)
+    {
+        if (_claimed) return;
+        var sel = Select(Provider.Enumerate());
+        if (sel.NotPresent) throw new HardwareClaimException("Keypad not present.", notPresent: true);
+        if (sel.Problem != null) throw new HardwareClaimException(sel.Problem);
+        var i1 = sel.Col1!; var i3 = sel.Col3!; var i2 = sel.Col2!;
 
         ResetLost();
         LcdShared = false;
