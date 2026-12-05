@@ -106,6 +106,10 @@ public static class VirtualKeys
         return ByName.TryGetValue(name, out vk);
     }
 
+    /// <summary>Key names the trigger parser understands (offered in the Keys &amp; Buttons editor for keys the browser cannot see), without raw VK: forms.</summary>
+    public static IReadOnlyList<string> Names { get; } = ByName.Keys.Where(n => !n.StartsWith("D", StringComparison.Ordinal) || n.Length != 2 || !char.IsDigit(n[1]))
+        .Where(n => !IsModifier(ByName[n])).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+
     public static string Name(ushort vk) => ByVk.TryGetValue(vk, out var n) ? n : $"VK:0x{vk:X2}";
 
     public static bool IsModifier(ushort vk) => ModifierOf(vk) != Modifiers.None;

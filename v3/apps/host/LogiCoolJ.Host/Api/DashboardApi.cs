@@ -39,6 +39,13 @@ public sealed class DashboardApi
     public Func<object>? LogitechStatus { get; set; }
     public Func<Task<bool>>? CloseLogitech { get; set; }
     public Func<Task>? HandBackLogitech { get; set; }
+    /// <summary>Live HID++ control reader for the Keys &amp; Buttons page (null in headless/test hosts: devices then show as not connected).</summary>
+    public LogiCoolJ.Hardware.Adapters.IControlInventory? ControlInventory { get; set; }
+    private InputProfileEditor? _editor;
+    private InputProfileEditor Editor => _editor ??= new InputProfileEditor(_rt.Root.Profile, ActionExists, () => _rt.Profile.Load());
+
+    private bool ActionExists(string id) =>
+        _rt.Profile.Current.FindAction(id) is not null || _rt.Profile.Current.FindRecipe(id) is not null || BuiltinIds.All.Contains(id) || _rt.Builtins.TryGet(id, out _);
 
     public DashboardApi(LogiRuntime rt, string token, SwitchableHardware hardware, HardwareFactory factory, Action? shutdown, Func<InputLayerService?>? input = null, AppSettingsStore? appSettings = null)
     {
@@ -71,7 +78,7 @@ public sealed class DashboardApi
                 ctx.Response.Headers["Access-Control-Allow-Origin"] = origin;
                 ctx.Response.Headers["Vary"] = "Origin";
                 ctx.Response.Headers["Access-Control-Allow-Headers"] = "authorization, content-type";
-                ctx.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+                ctx.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, OPTIONS";
                 ctx.Response.Headers["Access-Control-Allow-Private-Network"] = "true";
             }
             if (HttpMethods.IsOptions(ctx.Request.Method)) { ctx.Response.StatusCode = StatusCodes.Status204NoContent; return; }
@@ -219,6 +226,20 @@ public sealed class DashboardApi
             svc.SetEnabled(b.Enabled);
             return Results.Json(svc.Status, Json);
         });
+        // Keys & Buttons editor (INPUT_LAYER.md): live controls merged with input.json, whole-profile read/write with backups.
+        api.MapGet("/input/controls", async () => Results.Json(await new InputControlsService(ControlInventory ?? new NoInventory()).GetAsync(_rt.Profile.Current.Input), Json));
+        api.MapGet("/input/trigger-names", () => Results.Json(VirtualKeys.Names, Json));
+        api.MapGet("/input/profile", () => Results.Json(new { exists = Editor.Exists, profile = Editor.Load(), issues = Editor.Validate(Editor.Load()), backups = Editor.Backups().Count }, Json));
+        api.MapPut("/input/profile", (LogiCoolJ.Contracts.Input.InputProfile body) =>
+        {
+            var r = Editor.Save(body);
+            return Results.Json(new { saved = r.Saved, issues = r.Issues, backup = r.BackupFile, profile = Editor.Load(), backups = Editor.Backups().Count }, Json);
+        });
+        api.MapPost("/input/profile/restore", () =>
+        {
+            var r = Editor.Restore();
+            return Results.Json(new { restored = r.Restored, message = r.Message, profile = Editor.Load(), issues = Editor.Validate(Editor.Load()), backups = Editor.Backups().Count }, Json);
+        });
         api.MapGet("/app-settings", () => Results.Json(_appSettings?.Current ?? new AppSettings(), Json));
         api.MapPost("/app-settings", (AppSettingsBody b) =>
         {
@@ -362,6 +383,12 @@ public sealed class DashboardApi
 
     private IReadOnlyList<DeviceDto> Devices() => _rt.Hardware.Devices.Select(d =>
         new DeviceDto(d.Identity.DeviceId, d.Identity.Kind.ToString().ToLowerInvariant(), d.Identity.DisplayName, d.State.ToString().ToLowerInvariant(), d.BatteryPercent, d.Charging, d.Detail, d.ObservedAt)).ToList();
+
+    private sealed class NoInventory : LogiCoolJ.Hardware.Adapters.IControlInventory
+    {
+        public Task<IReadOnlyList<LogiCoolJ.Hardware.Adapters.DeviceControls>> ReadAsync(IReadOnlyCollection<ushort> productIds, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<LogiCoolJ.Hardware.Adapters.DeviceControls>>(Array.Empty<LogiCoolJ.Hardware.Adapters.DeviceControls>());
+    }
 
     private LibraryDto BuildLibrary()
     {

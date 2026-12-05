@@ -55,7 +55,7 @@ public sealed class HidppDivertedListener : IAsyncDisposable
         var announced = false;
         while (!ct.IsCancellationRequested)
         {
-            var info = _provider.Enumerate().FirstOrDefault(i => i.VendorId == Vendor && i.ProductId == pid && i.UsagePage == 0xFF43 && i.OutputReportLength == 20);
+            var info = HidppCollections.Find(_provider, pid);
             if (info != null)
             {
                 try { await ListenAsync(pid, info, ct, () => { if (!announced) { _diag("info", $"Listening to device {pid:X4} gestures (read-only)."); announced = true; } }).ConfigureAwait(false); }

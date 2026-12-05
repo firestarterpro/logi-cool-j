@@ -4,6 +4,7 @@
   <PropertyGroup><UseWindowsForms>true</UseWindowsForms></PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\packages\contracts\LogiCoolJ.Contracts\LogiCoolJ.Contracts.csproj" />
+    <ProjectReference Include="..\..\hardware\LogiCoolJ.Hardware\LogiCoolJ.Hardware.csproj" />
     <InternalsVisibleTo Include="LogiCoolJ.Input.Tests" />
   </ItemGroup>
 </Project>
