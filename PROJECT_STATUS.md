@@ -1,6 +1,10 @@
 # Logi Cool J project status
 
-Last updated: 2026-12-03 (v1 build)
+Last updated: 2026-12-05
+
+## Feature status pointer (2026-12-05)
+
+v1 and the Devices phase 1 work (PRs 11, 13, 15, 16, 17) are merged into master. The dated implemented / intended / pending breakdown lives in the private repo: `docs/handoffs/2026-12-05-feature-status.md` in `firestarterpro/logi-cool-j-private`. Pending owner checks: Lift off/on, Windows power fix with one sleep/wake, a Keys & Buttons run against a live host. Tier 4 firmware stays read-only.
 
 ## v3 v1 status (2026-12-03)
 
