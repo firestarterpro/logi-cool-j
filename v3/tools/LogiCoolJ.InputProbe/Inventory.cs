@@ -159,7 +159,7 @@ internal static class Inventory
             Console.WriteLine($"  unsolicited reports seen during probe: {notifications.Count} (first: {notifications[0]})");
     }
 
-    private static string ReportingText(CidReporting c)
+    internal static string ReportingText(CidReporting c)
     {
         var parts = new List<string>();
         if ((c.Flags & 0x01) != 0) parts.Add("DIVERTED");
@@ -172,7 +172,7 @@ internal static class Inventory
         return parts.Count == 0 ? "native" : string.Join(",", parts);
     }
 
-    private static string CidFlags(byte f)
+    internal static string CidFlags(byte f)
     {
         var p = new List<string>();
         if ((f & 0x01) != 0) p.Add("mse");
@@ -186,7 +186,7 @@ internal static class Inventory
         return string.Join(",", p);
     }
 
-    private static string AddlFlags(byte f)
+    internal static string AddlFlags(byte f)
     {
         var p = new List<string>();
         if ((f & 0x01) != 0) p.Add("rawXY");
@@ -226,7 +226,7 @@ internal static class Inventory
     };
 
     // A few well-known CIDs from public HID++ references (Solaar special_keys table). Informational only.
-    private static string CidName(ushort cid) => cid switch
+    internal static string CidName(ushort cid) => cid switch
     {
         0x0050 => "Left button", 0x0051 => "Right button", 0x0052 => "Middle button", 0x0053 => "Back", 0x0056 => "Forward",
         0x00C3 => "Gesture button", 0x00C4 => "Smart shift", 0x00D7 => "Virtual gesture button",
