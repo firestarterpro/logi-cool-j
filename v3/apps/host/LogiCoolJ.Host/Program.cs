@@ -29,6 +29,7 @@ public static class Program
         var host = HostRuntime.StartAsync(opts, root).GetAwaiter().GetResult();
         try
         {
+            WriteApiInfo(opts, host);
             if (opts.Headless)
             {
                 Console.Out.WriteLine($"LOGICOOLJ_READY {host.BaseUrl} mode={host.HardwareMode}");
@@ -43,6 +44,18 @@ public static class Program
         {
             host.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
+    }
+
+    /// <summary>Optional --api-info-file: lets the owner's desk-session runner (v3/tools/desk-session) reach the loopback API of a windowed host. Best effort; a failure never stops the host.</summary>
+    private static void WriteApiInfo(HostOptions opts, HostRuntime host)
+    {
+        if (string.IsNullOrWhiteSpace(opts.ApiInfoFile)) return;
+        try
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(new { baseUrl = host.BaseUrl, token = host.Token, pid = Environment.ProcessId, mode = host.HardwareMode });
+            File.WriteAllText(opts.ApiInfoFile, json);
+        }
+        catch { }
     }
 
     /// <summary>--import-profile [census-actions.json|-] [census-recipes.json|-] [keys.yaml|-]: writes library candidates and bindings.proposed.json into the data root profile.</summary>
