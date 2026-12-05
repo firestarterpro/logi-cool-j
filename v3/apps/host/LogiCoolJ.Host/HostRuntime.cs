@@ -206,12 +206,29 @@ public sealed class HostRuntime : IAsyncDisposable
         listener.Lost += _ => { lock (_gestureGate) rec.Reset(); };
         _gestureListener = listener;
 
-        var routed = defs.Where(d => d.Route).Select(d => (Ok: ushort.TryParse(d.ProductId, System.Globalization.NumberStyles.HexNumber, null, out var pid)
+        var parsed = defs.Where(d => d.Route).Select(d => (Def: d, Ok: ushort.TryParse(d.ProductId, System.Globalization.NumberStyles.HexNumber, null, out var pid)
                                                               & ushort.TryParse(d.Control, System.Globalization.NumberStyles.HexNumber, null, out var cid), pid, cid))
-                         .Where(x => x.Ok).Select(x => new LogiCoolJ.Hardware.Adapters.ReleasedControl(x.pid, x.cid)).Distinct().ToList();
+                         .Where(x => x.Ok).ToList();
+        var routed = parsed.Select(x => new LogiCoolJ.Hardware.Adapters.ReleasedControl(x.pid, x.cid)).Distinct().ToList();
+        // Click-only controls (Forward, top button) need no raw XY: the pointer keeps moving while they are held.
+        var clickOnly = parsed.Where(x => x.Def.Up == null && x.Def.Down == null && x.Def.Left == null && x.Def.Right == null)
+                              .Select(x => new LogiCoolJ.Hardware.Adapters.ReleasedControl(x.pid, x.cid)).ToList();
+        var closedOnly = parsed.Where(x => x.Def.OnlyWhenLogitechClosed).Select(x => new LogiCoolJ.Hardware.Adapters.ReleasedControl(x.pid, x.cid)).ToHashSet();
         if (routed.Count > 0)
             _gestureClaim = new LogiCoolJ.Hardware.Adapters.ControlClaimService(new LogiCoolJ.Hardware.Hid.WindowsHidProvider(), routed,
-                (level, msg) => Runtime.Diagnostics.Record(level == "warning" ? DiagnosticLevel.Warning : DiagnosticLevel.Info, "input", "input.route", msg));
+                (level, msg) => Runtime.Diagnostics.Record(level == "warning" ? DiagnosticLevel.Warning : DiagnosticLevel.Info, "input", "input.route", msg),
+                withoutRawXy: clickOnly,
+                claimNow: c => !closedOnly.Contains(c) || !OptionsAgentRunningCached());
+    }
+
+    // The Options+ agent check runs on every gesture and every claim pass; one process scan per second is enough.
+    private long _optionsCheckedAt = long.MinValue / 2;
+    private bool _optionsRunning;
+    private bool OptionsAgentRunningCached()
+    {
+        var now = Environment.TickCount64;
+        if (now - _optionsCheckedAt > 1000) { _optionsRunning = LogiCoolJ.Hardware.Adapters.LogitechProcessDetector.OptionsAgentRunning(); _optionsCheckedAt = now; }
+        return _optionsRunning;
     }
 
     private LogiCoolJ.Hardware.Adapters.ControlClaimService? _gestureClaim;
@@ -225,8 +242,8 @@ public sealed class HostRuntime : IAsyncDisposable
     public const string CloseLogitechConfirmation =
         "Close Logitech Options+ and Logi Plugin Service, and keep them closed until Hand Back?\n\n" +
         "While Logitech is closed:\n" +
-        "- Lift: Back gestures keep working through Logi Cool J (when the keyboard/mouse layer is on). The Middle-button gestures, " +
-        "Forward (F9) and the top button (Win+Shift+S) stop and return to the mouse's built-in behaviour.\n" +
+        "- Lift: the buttons set up in Logi Cool J (Back gestures, Forward, the top button) keep working through Logi Cool J when the " +
+        "keyboard/mouse layer is on, also after the mouse wakes or reconnects. Other Lift buttons (e.g. Middle-button gestures) return to the mouse's built-in behaviour.\n" +
         "- MX Keys: Options+ shortcuts stop. Calculator (types the bullet) and Play/Pause (F9) are handled by Logi Cool J when the layer is on. " +
         "Brightness-up (Win+H) and the emoji key go back to their built-in functions. Media, volume, show desktop and task view keep working.\n" +
         "- Creative Keypad and Dialpad lose their Options+ profiles.\n\n" +
@@ -268,6 +285,12 @@ public sealed class HostRuntime : IAsyncDisposable
 
     private async Task DispatchGestureAsync(TriggeredAction a)
     {
+        // "DeviceGesture:<id>:<slot>": a control marked onlyWhenLogitechClosed belongs to Options+ while its agent runs.
+        var parts = a.Trigger.Split(':');
+        if (parts.Length >= 2 && parts[0] == "DeviceGesture"
+            && (Runtime.Profile.Current.Input?.DeviceGestures?.Any(d => d.Id == parts[1] && d.OnlyWhenLogitechClosed) ?? false)
+            && OptionsAgentRunningCached())
+            return;
         var r = await Runtime.Invoker.InvokeAsync(new InvocationRequest(a.ActionId, InvocationSource.Mouse, a.Arguments, null), CancellationToken.None);
         if (r.Outcome != InvocationOutcome.Done)
             Runtime.Diagnostics.Record(DiagnosticLevel.Warning, "input", "input.action", $"{a.ActionId} ({a.Trigger}): {r.Outcome}: {r.Message}");

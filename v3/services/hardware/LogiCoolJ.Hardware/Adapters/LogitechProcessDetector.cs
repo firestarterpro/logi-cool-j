@@ -19,6 +19,9 @@ public static class LogitechProcessDetector
     public static bool KeepOptionsMode =>
         string.Equals(Environment.GetEnvironmentVariable("LOGICOOLJ_LOGITECH_MODE"), "keep-options", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>True while the Options+ agent runs: it owns keyboard/mouse diverts and performs its own assignments.</summary>
+    public static bool OptionsAgentRunning() => Find(new[] { "logioptionsplus_agent" }).Count > 0;
+
     /// <summary>All Logitech processes currently running (for display).</summary>
     public static IReadOnlyList<string> AllRunning() => Find(KeypadProtocol.LogitechProcessNames);
 

@@ -107,6 +107,12 @@ public sealed record DeviceGestureDefinition
     /// layer turns off. False = listen only (requires Options+ "Gestures" on the control).
     /// </summary>
     [JsonPropertyName("route")] public bool Route { get; init; } = true;
+    /// <summary>
+    /// When true, Logi Cool J leaves the control alone while the Options+ agent runs (no divert, no action), so an Options+
+    /// assignment on the same button never fires twice. It takes the control as soon as Logitech is closed (Daily Mode) and keeps
+    /// it through Lift reconnects and wakes. Default false (Stage A listen-only use alongside Options+).
+    /// </summary>
+    [JsonPropertyName("onlyWhenLogitechClosed")] public bool OnlyWhenLogitechClosed { get; init; }
     [JsonPropertyName("click")] public GestureSlot? Click { get; init; }
     [JsonPropertyName("up")] public GestureSlot? Up { get; init; }
     [JsonPropertyName("down")] public GestureSlot? Down { get; init; }

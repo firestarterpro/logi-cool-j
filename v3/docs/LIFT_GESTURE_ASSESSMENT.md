@@ -84,3 +84,21 @@ does nothing). No threshold tuning from synthetic data.
 ## What is accepted and unchanged
 App install, icon, Settings page and close behaviour (owner accepted 2026-12-04). MX Keys path (D22) and Creative Console (D26)
 are unaffected. The keyboard/mouse layer should stay disabled in the owner profile until Stage A is approved.
+
+## Daily Mode divert (2026-12-05, post-v1 Devices phase 1)
+
+Owner Daily Mode is Logitech closed (roadmap 1a). Before this change the Forward (F9) and top-button (Win+Shift+S) bindings
+only worked while Options+'s divert lingered in the Lift; after a Lift wake or reconnect with Logitech closed they went silent.
+
+- `ControlClaimService` now routes every `deviceGestures` control, not only gesture controls. Click-only entries (no
+  up/down/left/right slot) are diverted **without** raw XY, so the pointer keeps moving while the button is held. Gesture
+  entries keep divert + raw XY.
+- New per-entry flag `onlyWhenLogitechClosed` (default false). When true, Logi Cool J neither diverts nor acts on the control
+  while the Options+ agent (`logioptionsplus_agent`) runs, so an Options+ assignment on the same button never fires twice.
+  The moment the agent is gone it diverts the control (re-checked every 3 s) and keeps re-diverting after each wake or
+  reconnect. When the agent starts again (Hand Back) it writes back exactly what it found.
+- `Reapplied` counts re-diverts after a device dropped the setting; the diagnostic line says "again after a reconnect or wake".
+- Tier 1 (runtime, non-persistent divert). Recovery: Hand Back, layer off, quit, or one Lift power cycle.
+- Tests: `ControlClaimTests` click-only divert, Options+-running hand-off, wake/reconnect re-route.
+- Smallest physical observation left: with Logitech closed and the layer on, switch the Lift off and on once, then press
+  Forward once (dictation toggles) and the top button once (snipping overlay). Everything before that is covered by the suite.
