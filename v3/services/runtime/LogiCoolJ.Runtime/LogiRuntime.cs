@@ -8,6 +8,7 @@ using LogiCoolJ.Runtime.Forge;
 using LogiCoolJ.Runtime.Workspace;
 using LogiCoolJ.Runtime.Diagnostics;
 using LogiCoolJ.Runtime.Hardware;
+using LogiCoolJ.Runtime.HighTemplar;
 using LogiCoolJ.Runtime.Privacy;
 using LogiCoolJ.Runtime.Profile;
 using LogiCoolJ.Runtime.Providers;
@@ -27,6 +28,9 @@ public sealed class RuntimeOptions
     public TimeProvider? Time { get; init; }
     public Func<string, string?>? FindShell { get; init; }
     public bool StartHardware { get; init; } = true;
+    /// <summary>High Templar transport; null uses the always-unavailable default until the transport spike lands.</summary>
+    public IHighTemplarTransport? HighTemplarTransport { get; init; }
+    public HighTemplarOptions? HighTemplarOptions { get; init; }
 }
 
 /// <summary>Composition of the runtime services. Experiences added later register builtins and dynamic views here.</summary>
@@ -52,6 +56,7 @@ public sealed class LogiRuntime : IAsyncDisposable
     public CompletionEngine Completion { get; }
     public WorkspaceManager Workspaces { get; }
     public ForgeEngine Forge { get; }
+    public HighTemplarService HighTemplar { get; }
     public RecoveryCatalog Recovery { get; }
     public IClipboardAccess Clipboard { get; }
     public ISystemLauncher Launcher { get; }
@@ -103,6 +108,17 @@ public sealed class LogiRuntime : IAsyncDisposable
         Projection.RegisterDynamicView(ViewIds.Workspace, () => WorkspaceView.Build(Workspaces));
         Projection.RegisterDynamicView(ViewIds.Forge, () => ForgeView.Build(Forge, forgeState));
         new ExperienceBuiltins(Completion, Workspaces, Forge, forgeState, Clipboard, () => Profile.Current, () => Projection, Context).Register(Builtins);
+        HighTemplar = new HighTemplarService(options.HighTemplarTransport, Diagnostics, Events, Time, options.HighTemplarOptions);
+        Projection.RegisterDynamicView(HighTemplarView.ViewId, () => HighTemplarView.Build(HighTemplar));
+        // Dial = mode, roller = transcript slot. Only reversible selection actions are reachable from rotation.
+        Projection.RegisterRotationHandler(HighTemplarView.ViewId, (kind, mag) =>
+        {
+            if (mag == 0) return Task.CompletedTask;
+            var id = kind == ControlKind.Dial ? (mag > 0 ? HighTemplarIds.ModeNext : HighTemplarIds.ModePrevious) : (mag > 0 ? HighTemplarIds.SlotNext : HighTemplarIds.SlotPrevious);
+            return Invoker.InvokeAsync(new InvocationRequest(id, InvocationSource.Dialpad, null, null), CancellationToken.None);
+        });
+        new HighTemplarBuiltins(HighTemplar, (view, ct) => Projection.ShowViewAsync(view, true, ct)).Register(Builtins);
+        HighTemplar.Changed += (_, _) => _ = Projection.RefreshAsync();
         Completion.Changed += (_, _) => UpdateCatcherAlert();
         Projection.ViewChanged += (_, _) => RefreshSuggestions();
         Recovery = new RecoveryCatalog();
@@ -172,6 +188,7 @@ public sealed class LogiRuntime : IAsyncDisposable
             await Projection.RenderAsync(ct);
             return "Devices reconnected.";
         });
+        Recovery.Register(new("reconnect-high-templar", "Reconnect High Templar", "Try the High Templar connection again now."), async ct => { await HighTemplar.ReconnectNowAsync(ct); return $"High Templar: {HighTemplar.Status.Connection}."; });
         Recovery.Register(new("release-hardware", "Hand back to Logitech", "Release device handles so Logitech Options+ can reclaim them."), async ct => { await Hardware.StopAsync(ct); return "Devices released."; });
         Recovery.Register(new("check-providers", "Check providers", "Run a health check on every provider."), async ct => { var h = await Providers.CheckAllAsync(ct); return $"{h.Count} provider(s) checked."; });
         Recovery.Register(new("expire-stale-staging", "Expire stale staging", "Mark expired staging items as expired."), ct => Task.FromResult($"{Staging.List().Count(t => t.State == StagingState.Expired)} expired item(s)."));

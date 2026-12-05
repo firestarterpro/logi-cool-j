@@ -86,6 +86,13 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
 
     public void RegisterDynamicView(string viewId, Func<DynamicView> factory) { lock (_gate) _dynamic[viewId] = factory; }
 
+    private readonly Dictionary<string, Func<ControlKind, int, Task>> _rotation = new();
+    /// <summary>
+    /// A view may take over dial and roller rotation (for example mode and transcript-slot selection). The handler must only
+    /// perform reversible selection changes: rotation never commits a consequential action.
+    /// </summary>
+    public void RegisterRotationHandler(string viewId, Func<ControlKind, int, Task> handler) { lock (_gate) _rotation[viewId] = handler; }
+
     // ---------- lifecycle ----------
 
     public void Attach()
