@@ -176,6 +176,11 @@ public sealed class DashboardApi
         cc.MapPost("/{id}/return", async (string id) => await Invoke("catcher.return", new Dictionary<string, string> { ["eventId"] = id }, true));
         cc.MapPost("/ingest", async () => Results.Ok(new { ingested = await _rt.Completion.IngestAllAsync() }));
 
+        // High Templar (state only: no transcript text, summaries or ids)
+        var ht = api.MapGroup("/high-templar");
+        ht.MapGet("/status", () => Results.Json(HighTemplarStatusDto.From(_rt.HighTemplar.Status, _rt.HighTemplar.Snapshot), Json));
+        ht.MapPost("/reconnect", async () => Results.Ok(new { message = await _rt.Recovery.RunAsync("reconnect-high-templar", default) }));
+
         // Ready Workspace
         var wsg = api.MapGroup("/workspaces");
         wsg.MapGet("", () => _rt.Workspaces.Workspaces.Select(w => new WorkspaceDto(w.WorkspaceId, w.ProjectId, _rt.Profile.Current.FindProject(w.ProjectId)?.Name, w.Items.OrderBy(i => i.Order).ToList(), _rt.Workspaces.LastReport(w.WorkspaceId))).ToList());

@@ -72,3 +72,15 @@ public sealed record ForgeBody(string TemplateId, string? Text, bool? Confidenti
 public sealed record CompletionDto(IReadOnlyList<LogiCoolJ.Runtime.Completion.CompletionItem> Items, IReadOnlyList<CompletionSourceHealth> Sources);
 public sealed record WorkspaceDto(string WorkspaceId, string ProjectId, string? ProjectName, IReadOnlyList<WorkspaceItem> Items, WorkspaceReport? Report);
 public sealed record ForgeDto(IReadOnlyList<TransformTemplate> Templates, TransformResult? Current, IReadOnlyList<TransformResult> History);
+
+/// <summary>High Templar status for the Dashboard. Deliberately has no field that can hold transcript text, summaries or ids.</summary>
+public sealed record HighTemplarStatusDto(
+    string Connection, string ConsumerVersion, string? PeerVersion, DateTimeOffset? LastObservedAt, int? AgeSeconds,
+    string? FailureReason, string? FailureCode, string Dictation, string? CurrentMode, int ModeCount, int RecentCount, bool HasSelection,
+    bool? LastInsertionSucceeded, DateTimeOffset? LastInsertionAt)
+{
+    public static HighTemplarStatusDto From(HighTemplarStatus st, HighTemplarSnapshot s) => new(
+        st.Connection.ToString(), st.ConsumerVersion, st.PeerVersion, st.LastObservedAt, st.AgeSeconds,
+        st.Failure?.Reason.ToString(), st.Failure?.Code, s.Dictation.ToString(), s.Modes.FirstOrDefault(m => m.Id == s.CurrentModeId)?.Name, s.Modes.Count, s.Recent.Count,
+        s.SelectedTranscriptId is not null, s.LastInsertion?.Success, s.LastInsertion?.At);
+}

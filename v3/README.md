@@ -80,6 +80,10 @@ Profile files are human-editable JSON (see `local.example/README.md`). History a
 
 The public tree holds code, contracts and synthetic examples. The owner profile (paths, projects, actions, bindings, hardware assignments, routing policy) lives in a separate private repository and is installed into the data root. Secrets are never stored by Logi Cool J. The hook relay records correlation metadata only, never message, prompt, transcript or command text. Text classified sensitive or uncertain stays local or is redacted; outbound routes are disabled in v1. See `docs/PRIVACY_BOUNDARY.md`.
 
+## High Templar integration
+
+Logi Cool J can drive the High Templar dictation app (record, mode, recent transcripts, transform, copy, insert, open) from the Keypad and Dialpad through a versioned contract. The transport is not chosen yet, so the default shows High Templar as unavailable; a `high-templar.*` page is in the example profile. Transcript text is never logged or persisted. See `docs/HIGH_TEMPLAR_INTEGRATION.md`.
+
 ## Logitech fallback
 
 The v2 plugin and Options+ remain installed. Use **Hand back to Logitech**, or quit the host, then reopen Options+. Direct use with Options+ running at the same time is not supported or proven.

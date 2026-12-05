@@ -119,3 +119,9 @@ Options+ implements the owner's keyboard/mouse customisations by diverting contr
 | # | Decision | Choice | Why |
 |---|---|---|---|
 | D28 | Lift gesture path | D23 (Windows hook gesture button) does **not** work while Options+ manages the Lift; `releaseFromLogitech` is withdrawn. Next proposal: HID++ listen-only gesture source (Stage A), self-divert only once Options+ is gone (Stage B). Not implemented; awaiting review. | Evidence E1-E8 in `LIFT_GESTURE_ASSESSMENT.md`. Owner decision: keep Options+ behaviour, no further live checks until reviewed. |
+
+## Addendum 2026-12-04 (night): High Templar integration
+
+| # | Decision | Choice | Why |
+|---|---|---|---|
+| D29 | High Templar consumer | Logi Cool J consumes the High Templar contract (v1.0) through `IHighTemplarClient` over a transport-agnostic `IHighTemplarTransport` seam; `high-templar.*` built-ins map 1:1 to the contract commands. The default transport is always unavailable until High Templar's transport spike decides the mechanism. High Templar owns dictation, transcripts and insertion; Logi Cool J owns inputs, feedback and presentation. Insert needs a deliberate press and never follows rotation; transcript text is never logged or persisted. | Keeps the two apps decoupled and honest about availability. See `HIGH_TEMPLAR_INTEGRATION.md`. |

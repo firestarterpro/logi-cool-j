@@ -200,6 +200,7 @@ public sealed class LogiRuntime : IAsyncDisposable
         Staging.LoadPersisted();
         Projection.Attach();
         Completion.Start();
+        await HighTemplar.StartAsync(ct).ConfigureAwait(false);
         await Providers.CheckAllAsync(ct).ConfigureAwait(false);
         if (_options.StartHardware)
         {
@@ -219,6 +220,7 @@ public sealed class LogiRuntime : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Completion.Dispose();
+        await HighTemplar.DisposeAsync().ConfigureAwait(false);
         Projection.Dispose();
         // No orphaned children: cancel running commands (ProcessRunner kills the process tree) and give them a moment to unwind.
         Staging.CancelAll();

@@ -313,7 +313,14 @@ public sealed class HardwareProjection : IHardwareProjection, IDisposable
                 lock (_gate) _frozen.Remove((g.DeviceId, g.Controls[0]));
                 break;
             case GestureKind.Rotate when g.Controls.Count > 0:
-                if (g.Controls[0].Kind == ControlKind.Dial) await MoveAsync(g.Magnitude).ConfigureAwait(false);
+                Func<ControlKind, int, Task>? rot; lock (_gate) rot = _rotation.GetValueOrDefault(_current.ViewId);
+                if (rot is not null && g.Controls[0].Kind is ControlKind.Dial or ControlKind.Roller)
+                {
+                    try { await rot(g.Controls[0].Kind, g.Magnitude).ConfigureAwait(false); }
+                    catch (Exception ex) { _diag.Record(DiagnosticLevel.Warning, "projection", "projection.fault", ex.GetType().Name); }
+                    RequestRender();
+                }
+                else if (g.Controls[0].Kind == ControlKind.Dial) await MoveAsync(g.Magnitude).ConfigureAwait(false);
                 else if (g.Controls[0].Kind == ControlKind.Roller) await ToggleScopeAsync().ConfigureAwait(false);
                 break;
             case GestureKind.Swipe when g.Direction is SwipeDirection.Left or SwipeDirection.Right:

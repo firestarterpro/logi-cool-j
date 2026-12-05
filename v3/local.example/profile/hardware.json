@@ -137,6 +137,15 @@
           "icon": null,
           "state": "idle",
           "badge": null
+        },
+        {
+          "tileIndex": 4,
+          "role": "pinned",
+          "actionId": "high-templar.show",
+          "label": "Dictate",
+          "icon": "R",
+          "state": "idle",
+          "badge": null
         }
       ],
       "temporary": false

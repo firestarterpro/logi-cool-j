@@ -96,7 +96,7 @@ public sealed class Rig : IAsyncDisposable
     public MinimalSimulator Sim { get; } = new();
     public LogiRuntime Rt { get; }
 
-    private Rig(string dir, Action<string>? tweakProfile, bool startHardware)
+    private Rig(string dir, Action<string>? tweakProfile, bool startHardware, LogiCoolJ.Contracts.Runtime.IHighTemplarTransport? highTemplar = null)
     {
         Dir = dir;
         AlphaDir = Path.Combine(dir, "work", "alpha");
@@ -117,14 +117,14 @@ public sealed class Rig : IAsyncDisposable
         Rt = new LogiRuntime(new RuntimeOptions
         {
             DataRoot = new DataRoot(dir), Hardware = Sim, Clipboard = Clip, Windows = Windows, Launcher = Launcher,
-            ProcessRunner = Runner, Time = Clock, StartHardware = startHardware,
+            ProcessRunner = Runner, Time = Clock, StartHardware = startHardware, HighTemplarTransport = highTemplar,
         });
     }
 
-    public static async Task<Rig> CreateAsync(Action<string>? tweakProfile = null, bool startHardware = true)
+    public static async Task<Rig> CreateAsync(Action<string>? tweakProfile = null, bool startHardware = true, LogiCoolJ.Contracts.Runtime.IHighTemplarTransport? highTemplar = null)
     {
         var dir = TestRoot.Sub(Guid.NewGuid().ToString("N")[..10]);
-        var rig = new Rig(dir, tweakProfile, startHardware);
+        var rig = new Rig(dir, tweakProfile, startHardware, highTemplar);
         await rig.Rt.StartAsync();
         return rig;
     }
