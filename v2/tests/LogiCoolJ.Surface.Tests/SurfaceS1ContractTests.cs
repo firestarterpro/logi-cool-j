@@ -250,3 +250,17 @@ public class SurfaceS1FixtureParityTests
                 $"{name} differs between the two fixture copies; regenerate it in High Templar and copy it here");
     }
 }
+
+public class EnvelopeTolerantReadTests
+{
+    [Theory]
+    [InlineData("""{"v":1,"kind":"res","name":"x","id":"1","body":{"ok":"yes","code":5}}""")]
+    [InlineData("""{"v":1,"kind":"res","name":"x","id":"1","body":{"ok":null,"code":{"a":1}}}""")]
+    public void A_wrong_typed_ok_or_code_is_read_as_not_ok_without_throwing(string line)
+    {
+        var e = Envelope.TryParse(line);
+        Assert.NotNull(e);
+        Assert.False(e!.Ok);
+        Assert.Null(e.Code);
+    }
+}

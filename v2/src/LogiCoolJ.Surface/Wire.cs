@@ -28,8 +28,8 @@ public sealed record Envelope(int V, string Kind, string Id, string Name, bool S
     }
 
     public JsonObject BodyObject => Body as JsonObject ?? new JsonObject();
-    public bool Ok => Kind == "res" && (BodyObject["ok"]?.GetValue<bool>() ?? false);
-    public string? Code => BodyObject["code"]?.GetValue<string>();
+    public bool Ok => Kind == "res" && BodyObject["ok"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<bool>(out var ok) && ok;
+    public string? Code => BodyObject["code"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var code) ? code : null;
 }
 
 /// <summary>Pipe name per contract section 2. The hash input and format match High Templar's SurfacePipeServer.NameFor.</summary>
