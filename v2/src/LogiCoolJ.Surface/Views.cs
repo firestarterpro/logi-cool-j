@@ -12,7 +12,11 @@ public sealed record ModesView(IReadOnlyList<ModeItem> Items, string Active, str
     public static readonly ModesView Empty = new([], "", null);
 }
 
-public sealed record TakeItem(string Id, int Slot, DateTimeOffset? Captured, string Mode, string Result, string Insertion, string Target, string Preview);
+public sealed record TakeItem(string Id, int Slot, DateTimeOffset? Captured, string Mode, string Result, string Insertion, string Target, string Preview)
+{
+    /// <summary>The take is protected: the host sends a constant mask for its preview and no target label. Never show or act on its text.</summary>
+    public bool Protected { get; init; }
+}
 public sealed record TakesView(IReadOnlyList<TakeItem> Items)
 {
     public static readonly TakesView Empty = new([]);
@@ -22,6 +26,8 @@ public sealed record TakesView(IReadOnlyList<TakeItem> Items)
 public sealed record SessionView(string State, string Mode, string? Armed, string Target, string Provider, string Pack, string Clipboard,
     string Insertion, string? Failure, bool PrivacyBlank, int Take)
 {
+    /// <summary>The active take is protected (additive field, 2026-12-05).</summary>
+    public bool ActiveProtected { get; init; }
     public static readonly SessionView Empty = new("idle", "", null, "", "", "", "", "", null, false, 0);
 }
 
@@ -34,6 +40,8 @@ public sealed record LensCell(int R, int C, string ChunkId, int Index, string Te
 public sealed record LensView(string Version, int Rows, int Cols, int PageIndex, int PageCount, int ChunkCount, bool HasPrevious, bool HasNext,
     bool Live, IReadOnlyList<LensCell> Cells)
 {
+    /// <summary>The lens shows a protected take: one masked chunk, no words. Selection and copy only.</summary>
+    public bool Protected { get; init; }
     public static readonly LensView Empty = new("", 3, 3, 0, 0, 0, false, false, false, []);
     public LensCell? CellAt(int r, int c) => Cells.FirstOrDefault(x => x.R == r && x.C == c);
 }
@@ -79,11 +87,11 @@ public static class ViewParser
 
     public static TakesView Takes(JsonNode? n) => new(Items(n, "takes", "items").Take(3).Select(t =>
         new TakeItem(S(t, "id"), I(t, "slot"), DateTimeOffset.TryParse(S(t, "captured"), out var d) ? d : null,
-            S(t, "mode"), S(t, "transform"), S(t, "insertion"), S(t, "target"), S(t, "preview"))).ToList());
+            S(t, "mode"), S(t, "transform"), S(t, "insertion"), S(t, "target"), S(t, "preview")) { Protected = B(t, "protected") }).ToList());
 
     public static SessionView Session(JsonNode? n) => new(S(n, "state", "idle"), S(n, "mode"), SN(n, "armedMode") ?? SN(n, "armed"), S(n, "target"),
         S(n, "provider"), S(n, "pack"), S(n, "clipboardPolicy", S(n, "clipboard")), S(n, "lastInsertion", S(n, "insertion")),
-        SN(n, "failureReason") ?? SN(n, "failure"), B(n, "privacyBlank"), I(n, "take"));
+        SN(n, "failureReason") ?? SN(n, "failure"), B(n, "privacyBlank"), I(n, "take")) { ActiveProtected = B(n, "activeProtected") };
 
     /// <summary>High Templar reports three percentages and two flags; the tile shows the fullest one.</summary>
     public static UsageView Usage(JsonNode? n)
@@ -96,7 +104,7 @@ public static class ViewParser
     public static LensView Lens(JsonNode? n) => new(S(n?["textRef"], "version"), I(n, "rows", 3), I(n, "cols", 3), I(n, "pageIndex"), I(n, "pageCount"),
         I(n, "chunkCount"), B(n, "hasPrevious"), B(n, "hasNext"), B(n, "live"),
         Items(n, "cells").Select(c => new LensCell(I(c, "r"), I(c, "c"), S(c, "chunkId"), I(c, "index"), S(c, "text"), B(c, "truncated"),
-            S(c, "role", "chunk"), B(c, "continuesFromPrevious"), B(c, "continuesToNext"))).ToList());
+            S(c, "role", "chunk"), B(c, "continuesFromPrevious"), B(c, "continuesToNext"))).ToList()) { Protected = B(n, "protected") };
 
     public static SelectionView Selection(JsonNode? n) => B(n, "selected")
         ? new(true, S(n?["textRef"], "version"), S(n, "anchorChunkId"), S(n, "activeChunkId"), I(n, "startIndex"), I(n, "endIndex"), I(n, "chunkCount"))

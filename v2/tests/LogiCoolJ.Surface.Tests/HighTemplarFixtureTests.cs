@@ -24,6 +24,20 @@ public class HighTemplarFixtureTests
     }
 
     [Fact]
+    public void Protected_flags_are_read_and_default_to_false_on_the_ordinary_snapshots()
+    {
+        Assert.False(ViewParser.Lens(Load("lens")).Protected);
+        Assert.False(ViewParser.Session(Load("session")).ActiveProtected);
+        Assert.All(ViewParser.Takes(Load("takes")).Items, t => Assert.False(t.Protected));
+
+        var lens = ViewParser.Lens(new JsonObject { ["protected"] = true, ["chunkCount"] = 1, ["pageCount"] = 1 });
+        Assert.True(lens.Protected);
+        Assert.True(ViewParser.Session(new JsonObject { ["activeProtected"] = true }).ActiveProtected);
+        var takes = ViewParser.Takes(new JsonObject { ["takes"] = new JsonArray(new JsonObject { ["id"] = "a", ["slot"] = 1, ["protected"] = true, ["preview"] = "•••" }) });
+        Assert.True(takes.Items[0].Protected);
+    }
+
+    [Fact]
     public void Session_snapshot_reads_the_documented_field_names()
     {
         var s = ViewParser.Session(Load("session"));
