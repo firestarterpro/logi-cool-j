@@ -67,6 +67,29 @@ Rollback in every case: re-assign the control in Options+ and remove the binding
 
 Logi Cool J never stops Logitech software on its own. The owner-started **Logitech closed** mode (tray or Settings, confirmation first) keeps Options+ and Logi Plugin Service closed until Hand Back; see the Copilot handoff.
 
+## Keys & Buttons editor (dashboard page, D35)
+
+The owner sets up keys and buttons on the **Keys & Buttons** page instead of editing `input.json`.
+
+| Control | Stored as | Offered actions |
+|---|---|---|
+| Lift buttons and any divertable MX Keys key (read live over HID++, read-only getters) | `deviceGestures` entry: product id, control CID, `click` slot; `up`/`down`/`left`/`right` only when the control reports raw XY | Default (no entry), Shortcut (`input.keys`), Type text (`input.text`), Run an action (library action or recipe), Do nothing (empty slot: the control stays diverted and swallowed) |
+| Keys Windows sees (F-keys, media keys, Calculator, mouse side buttons) | `bindings` entry with a `trigger` chord | Shortcut, Type text, Run an action. No "Do nothing" (a binding needs an action) |
+
+- Defaults per entry: `route: true`, `onlyWhenLogitechClosed: true` (checkbox on the page). Click-only entries are diverted without raw XY.
+- **Capture:** keys the WebView receives are captured by pressing them; keys Windows keeps (for example Win-key combinations,
+  some media keys) are picked by name from the list the trigger parser understands (`GET /api/input/trigger-names`).
+- **API:** `GET /api/input/controls` (per device: connected flag, controls with CID, name, divertable, raw XY, current entry; an
+  absent device shows only what is already in `input.json`), `GET/PUT /api/input/profile`, `POST /api/input/profile/restore`.
+- **Saving:** validated (engine issues, unknown action, bad hex, duplicate control, invalid shortcut or text). An edit that adds a
+  problem is refused and nothing is written; problems already in the file never block an unrelated edit. The write is atomic and
+  the previous file is kept as `input.json.bak-yyyyMMdd-HHmmss` (old backups are never deleted). Then the profile reloads and the
+  input layer, gesture listener and claim service rebuild in place. **Undo last save** restores the newest backup and keeps the
+  current file as another backup.
+- Controls the device does not list as divertable are shown as "Fixed by the device". Layers, hook gestures, thresholds and the kill
+  chord are not editable on the page (edit `input.json`). The layer still starts off until turned on in Settings.
+- Control names come from the public Solaar CID table (`ControlNames`); unknown ids show as "Control 0x00XX".
+
 ## Limits (known, deliberate)
 
 - **Win+L cannot be consumed.** Windows handles the secure lock sequence before hooks; a Lock key that sends Win+L can only be

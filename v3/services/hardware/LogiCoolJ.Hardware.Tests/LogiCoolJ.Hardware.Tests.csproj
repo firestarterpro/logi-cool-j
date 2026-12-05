@@ -12,5 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="..\LogiCoolJ.Hardware\LogiCoolJ.Hardware.csproj" />
     <ProjectReference Include="..\LogiCoolJ.Hardware.Simulator\LogiCoolJ.Hardware.Simulator.csproj" />
+    <ProjectReference Include="..\..\input\LogiCoolJ.Input\LogiCoolJ.Input.csproj" />
   </ItemGroup>
 </Project>

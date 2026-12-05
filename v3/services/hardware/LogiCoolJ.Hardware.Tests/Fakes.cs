@@ -297,11 +297,20 @@ internal sealed class FakeMouse : HidppFake
     public override ushort[] FeatureIds { get; } = { 0x0001, 0x1B04, 0x2130 };
     /// <summary>LOWRES_WHEEL reporting byte (bit0 = diverted to HID++).</summary>
     public byte Wheel;
-    public static HidCollectionInfo[] Infos(string tag = "m") => new[]
+    /// <summary>getCidInfo additional flags per control (bit0 = raw XY capable).</summary>
+    public readonly Dictionary<ushort, byte> Addl = new();
+    public static HidCollectionInfo[] Infos(string tag = "m", ushort pid = 0xB031) => new[]
     {
-        new HidCollectionInfo("fake://" + tag + "/col01", 0x046D, 0xB031, 1, 0x0001, 0x0002, 8, 0),
-        new HidCollectionInfo("fake://" + tag + "/col02", 0x046D, 0xB031, 2, 0xFF43, 0x0202, 20, 20),
+        new HidCollectionInfo("fake://" + tag + "/col01", 0x046D, pid, 1, 0x0001, 0x0002, 8, 0),
+        new HidCollectionInfo("fake://" + tag + "/col02", 0x046D, pid, 2, 0xFF43, 0x0202, 20, 20),
     };
+    /// <summary>A diverted-buttons notification: these controls are now held (none = all released).</summary>
+    public void Hold(params ushort[] cids)
+    {
+        var r = new byte[20]; r[0] = 0x11; r[1] = 0xFF; r[2] = IndexOf(Hidpp.FeatureReprog); r[3] = 0x00;
+        var o = 4; foreach (var cid in cids) { r[o++] = (byte)(cid >> 8); r[o++] = (byte)cid; }
+        foreach (var c in Collections.Where(c => !c.Disposed && c.Info.CollectionNumber == 2).ToList()) c.Push((byte[])r.Clone()); // every reader gets the notification
+    }
     public void Wire(FakeCollection c)
     {
         if (c.Info.CollectionNumber != 2) return;
@@ -321,7 +330,7 @@ internal sealed class FakeMouse : HidppFake
                 var fn = req[3] >> 4;
                 var list = Cids.Keys.OrderBy(k => k).ToList();
                 if (fn == 0) Answer(c, req, new[] { (byte)list.Count });
-                else if (fn == 1) { var cid = list[req[4]]; Answer(c, req, new byte[] { (byte)(cid >> 8), (byte)cid, 0, 0, 0x20, 0, 0, 0, 0 }); }
+                else if (fn == 1) { var cid = list[req[4]]; Answer(c, req, new byte[] { (byte)(cid >> 8), (byte)cid, 0, 0, 0x20, 0, 0, 0, Addl.TryGetValue(cid, out var ad) ? ad : (byte)0 }); }
             }
         };
     }

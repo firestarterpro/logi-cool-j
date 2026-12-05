@@ -91,3 +91,11 @@ pre.diff { max-height: 360px; } .d-add { background: var(--ok-bg); color: var(--
 .mode-banner.direct { border-color: var(--ok); } .mode-banner.sim { border-color: var(--info); }
 .mode-banner strong.big { font-size: 16px; }
 @media (max-width: 900px) { .forge-grid, .sbs { grid-template-columns: 1fr; } .forge-grid .wide-forge { grid-column: auto; } }
+.kb-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px; align-items: start; }
+@media (max-width: 900px) { .kb-grid { grid-template-columns: 1fr; } }
+.ctl { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 5px 9px; }
+.ctl.sel { border-color: var(--accent); background: var(--info-bg); }
+.ctl .name { font-weight: 600; } .ctl .what { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+.slot-box { border: 1px solid var(--border); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.capture { font-family: var(--mono); }
+.capture.rec { border-color: var(--accent); background: var(--info-bg); }

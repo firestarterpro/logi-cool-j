@@ -164,7 +164,7 @@ public sealed class ControlClaimService : IAsyncDisposable
     private async Task<Device?> OpenAsync(ushort pid)
     {
         if (_devices.TryGetValue(pid, out var existing)) return existing;
-        var info = _provider.Enumerate().FirstOrDefault(i => i.VendorId == Vendor && i.ProductId == pid && i.UsagePage == 0xFF43 && i.OutputReportLength == 20);
+        var info = HidppCollections.Find(_provider, pid);
         if (info == null) return null;
         IHidCollection col;
         try { col = _provider.Open(info, HidAccess.ReadWriteShared); } catch (IOException) { return null; }

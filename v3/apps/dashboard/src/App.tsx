@@ -10,6 +10,7 @@ import { CompletionPage } from './pages/Completion';
 import { WorkspacePage } from './pages/Workspace';
 import { ForgePage } from './pages/Forge';
 import { SettingsPage } from './pages/Settings';
+import { KeysButtonsPage } from './pages/KeysButtons';
 import { api, onEvent } from './api';
 
 const pages = [
@@ -22,6 +23,7 @@ const pages = [
   { id: 'library', label: 'Library', view: LibraryPage },
   { id: 'history', label: 'History', view: HistoryPage },
   { id: 'diagnostics', label: 'Diagnostics', view: DiagnosticsPage },
+  { id: 'keys', label: 'Keys & Buttons', view: KeysButtonsPage },
   { id: 'settings', label: 'Settings', view: SettingsPage },
 ] as const;
 
