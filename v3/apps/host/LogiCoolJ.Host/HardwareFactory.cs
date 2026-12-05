@@ -24,7 +24,7 @@ public sealed class HardwareFactory
         if (ExplicitDirect) return null;
         var running = LogitechProcesses();
         return running.Count == 0 ? null
-            : "Logitech software is running (" + string.Join(", ", running) + "). Close Logitech Options+ yourself (Logi Cool J never stops Logitech processes), then try again.";
+            : "Logitech software is running (" + string.Join(", ", running) + "). Use Close Logitech (tray or Settings) and confirm, or close Options+ yourself, then try again.";
     }
 
     public HardwareFactory(Action<string> log) => _log = log;
