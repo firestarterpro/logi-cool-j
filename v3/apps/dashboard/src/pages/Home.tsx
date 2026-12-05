@@ -23,7 +23,7 @@ export function Home(_: PageProps) {
         {s.hardwareMode === 'direct'
           ? <button onClick={() => void hw('/hardware/release')} data-testid="handback">Hand back to Logitech</button>
           : <button disabled={!s.canTakeOver && s.logitechProcesses.length > 0} onClick={() => void hw('/hardware/takeover')} data-testid="takeover">Take over from Logitech</button>}
-        {s.hardwareMode !== 'direct' ? <span class="muted small">{s.logitechProcesses.length > 0 ? `Logitech software is running (${s.logitechProcesses.join(', ')}). Close Options+ yourself first; Logi Cool J never stops Logitech processes.` : 'No Logitech software is running; take over claims the real devices.'}</span> : null}
+        {s.hardwareMode !== 'direct' ? <span class="muted small">{s.logitechProcesses.length > 0 ? `Logitech software is running (${s.logitechProcesses.join(', ')}). Use Close Logitech (tray or Settings) and confirm, or close Options+ yourself.` : 'No Logitech software is running; take over claims the real devices.'}</span> : null}
         {note ? <span class="small" role="status">{note}</span> : null}
       </div>
       <Card title="Devices" actions={<Chip kind="info">{s.hardwareMode}</Chip>}>

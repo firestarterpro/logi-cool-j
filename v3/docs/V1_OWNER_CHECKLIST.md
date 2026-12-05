@@ -38,7 +38,7 @@ Rollback: kill chord, or layer off from the tray.
 **10. Sleep/wake re-acquire (check 22), ~10 min, GATE.** Host in direct mode, as written in 22.
 Rollback: Reconnect in the tray, then block 12.
 
-**11. High Templar page, ~2 min, GATE (honesty check only).** Open the High Templar page. Expected: it says "unavailable" and shows no fake device data. Real High Templar checks wait for its transport.
+**11. High Templar page, ~2 min, GATE (honesty check only).** Press the **Dictate** tile (tools page) to open the High Templar page. Expected: it says "unavailable" and shows no fake device data. Real High Templar checks wait for its transport.
 Rollback: none; read-only.
 
 **12. Hand Back, ~3 min, GATE.** Use Hand back to Logitech, then reopen Options+. Expected: Options+ controls the Keypad and Dialpad again; page keys and dial work (check 21).
