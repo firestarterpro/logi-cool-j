@@ -4,7 +4,9 @@ namespace LogiCoolJ.Surface;
 
 public enum LinkState { Offline, Connecting, NeedsUpdate, Ready }
 
+/// <summary>Glyph and Color are reserved: contract 6.1 does not publish them yet, so they are empty against the real host.</summary>
 public sealed record ModeItem(string Id, string Label, string Glyph, string Color, string Tier);
+/// <summary>Armed is reserved: the modes snapshot has no armed field and the session reports armedMode as null in contract v1.</summary>
 public sealed record ModesView(IReadOnlyList<ModeItem> Items, string Active, string? Armed)
 {
     public static readonly ModesView Empty = new([], "", null);
@@ -16,6 +18,7 @@ public sealed record TakesView(IReadOnlyList<TakeItem> Items)
     public static readonly TakesView Empty = new([]);
 }
 
+/// <summary>Pack and Take are reserved: the session snapshot of contract 6.1 carries neither today, so they stay empty and the Pack tile reads "—".</summary>
 public sealed record SessionView(string State, string Mode, string? Armed, string Target, string Provider, string Pack, string Clipboard,
     string Insertion, string? Failure, bool PrivacyBlank, int Take)
 {

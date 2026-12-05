@@ -149,7 +149,7 @@ public class ClientAndPageTests
         r.Ctl.Dial(3);
         Assert.Contains("Copilot", string.Join(" ", r.Ctl.Face(2).Lines)); // dial picks the retransform mode (codex -> copilot)
         r.Ctl.Press(2);
-        await Rig.Until(() => r.Last("selection.transform")?["mode"]?.GetValue<int>() == 9);
+        await Rig.Until(() => r.Last("selection.transform")?["mode"]?.GetValue<string>() == "Copilot / Chat"); // contract 7: the mode NAME
         r.Ctl.Press(0); r.Ctl.Press(1); r.Ctl.Press(3); r.Ctl.Press(6); r.Ctl.Press(7);
         await Rig.Until(() => r.Count("selection.copy") == 1 && r.Count("selection.insert") == 1 && r.Count("selection.highlight") == 1);
         await Rig.Until(() => r.Last("selection.open")?["edit"]?.GetValue<bool>() == true);

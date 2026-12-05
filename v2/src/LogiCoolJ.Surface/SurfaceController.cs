@@ -10,10 +10,12 @@ public enum DialpadButton { A, B, C, D }
 /// </summary>
 public sealed class SurfaceController
 {
+    // Used only before the first modes snapshot arrives. The ids are the names High Templar matches by (SurfaceHostAdapter.ParseMode),
+    // so "codex" and "copilot" would have answered bad_request.
     static readonly ModeItem[] FallbackModes =
     [
-        new("raw", "Raw", "", "", "core"), new("clean", "Clean", "", "", "core"), new("codex", "Codex", "", "", "core"),
-        new("copilot", "Copilot", "", "", "core"), new("tight", "Tight", "", "", "core"), new("handoff", "Handoff", "", "", "core"),
+        new("raw", "Raw", "", "", "core"), new("clean", "Clean", "", "", "core"), new("Codex / Agent", "Codex", "", "", "core"),
+        new("Copilot / Chat", "Copilot", "", "", "core"), new("tight", "Tight", "", "", "core"), new("handoff", "Handoff", "", "", "core"),
     ];
 
     readonly SurfaceModel model;
@@ -156,14 +158,15 @@ public sealed class SurfaceController
                 if (model.Selection.Selected) Send(action); else Toast("SELECT TEXT");
                 break;
             case "selection.transform":
-                if (model.Selection.Selected) Send(action, new JsonObject { ["mode"] = ViewParser.ModeIdNode(TransformMode()?.Id ?? model.Session.Mode) });
+                // Contract section 7: selection.transform takes the mode NAME (unlike mode.select and transcript.transform, which accept the id).
+                if (model.Selection.Selected) Send(action, new JsonObject { ["mode"] = TransformMode()?.Label ?? Label(model.Session.Mode) });
                 else Toast("SELECT TEXT");
                 break;
             case "pack":
                 if (model.Can("pack.set")) Send("pack.set", new JsonObject { ["level"] = "next" });
                 else Send("app.open", new JsonObject { ["view"] = "pack" });
                 break;
-            case "privacy.toggle": Send("privacy.toggle"); break; // not in contract v1: see docs; High Templar answers unsupported until offered
+            case "privacy.toggle": Send("privacy.toggle"); break; // contract section 7; High Templar answers {privacyBlank} and advertises it in hello.intents
         }
     }
 
@@ -296,7 +299,20 @@ public sealed class SurfaceController
         return new TileFace(lines, i == pickedTake ? TileStyle.Selected : TileStyle.Normal, Badge: t.Target.Length > 0 ? t.Target : null);
     }
 
-    static string Dot(string insertion) => insertion switch { "" => "", "Confirmed" or "inserted" => "●", "failed" or "Failed" => "✕", _ => "○" };
+    /// <summary>
+    /// Glyph for a take's insertion outcome, using High Templar's InsertionOutcome names: nothing for NotAttempted, a filled dot for
+    /// Confirmed, an open dot for Unconfirmed, a copy glyph for CopiedOnly, and a cross for every outcome that did not put the text in
+    /// (Failed, Refused, Held). An unknown name gets the open dot rather than a claim either way.
+    /// </summary>
+    static string Dot(string insertion) => insertion switch
+    {
+        "" or "NotAttempted" => "",
+        "Confirmed" => "●",
+        "Unconfirmed" => "○",
+        "CopiedOnly" => "⧉",
+        "Failed" or "Refused" or "Held" => "✕",
+        _ => "○",
+    };
 
     TileFace CellFace(string rc, int tile)
     {
@@ -354,7 +370,8 @@ public sealed class SurfaceController
 
     TileFace UsageFace()
     {
-        int p = model.Usage.CapPercent;
-        return new TileFace([$"CAP {p}%"], p >= 90 ? TileStyle.Error : p >= 70 ? TileStyle.Warn : TileStyle.Normal);
+        // The host's atCap / warn flags are authoritative (they follow the owner's caps and warn fraction); the percentage is display only.
+        var u = model.Usage;
+        return new TileFace([$"CAP {u.CapPercent}%"], u.Status == "CAP" ? TileStyle.Error : u.Status == "WARN" ? TileStyle.Warn : TileStyle.Normal);
     }
 }

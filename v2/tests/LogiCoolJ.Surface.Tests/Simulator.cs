@@ -18,6 +18,12 @@ public sealed class SimServer
     public bool Range { get; set; } = true;
     public List<(string Name, JsonObject Body)> Intents { get; } = [];
     public List<string> Chunks { get; } = Enumerable.Range(1, 20).Select(i => $"{Marker} chunk {i:00} says hello").ToList();
+    /// <summary>Intent name to refusal code: the simulator answers that intent <c>ok:false</c> with the code and a host text the client must never show.</summary>
+    public Dictionary<string, string> Refuse { get; } = [];
+    /// <summary>When set, the usage view publishes this body instead of the default.</summary>
+    public JsonObject? UsageBody;
+    /// <summary>The <c>insertion</c> outcome name every take publishes.</summary>
+    public string Insertion = "Confirmed";
     public int Page;
     public int Anchor = -1, Active = -1;
     public string Mode = "1";
@@ -45,6 +51,8 @@ public sealed class SimServer
                 ["limits"] = new JsonObject { ["maxRecent"] = 3, ["previewChars"] = 24 },
             });
         }
+        if (Refuse.TryGetValue(req.Name, out var refusal))
+            return Res(req, false, new JsonObject { ["message"] = $"{Marker} host text that must not reach the device" }, refusal);
         switch (req.Name)
         {
             case "view.subscribe":
@@ -121,8 +129,8 @@ public sealed class SimServer
         },
         "takes" => new JsonObject { ["takes"] = new JsonArray(Enumerable.Range(0, 2).Select(i => (JsonNode)new JsonObject
             { ["id"] = $"22222222-2222-2222-2222-22222222222{i}", ["slot"] = i + 1, ["captured"] = DateTimeOffset.UtcNow.AddMinutes(-i - 1).ToString("O"), ["mode"] = int.Parse(Mode),
-              ["transform"] = "Succeeded", ["preview"] = $"{Marker} take {i}", ["insertion"] = "Confirmed", ["target"] = "notepad" }).ToArray()) },
-        "usage" => new JsonObject { ["audioPercent"] = 78, ["textTokenPercent"] = 12, ["textRequestPercent"] = 3, ["warn"] = true, ["atCap"] = false },
+              ["transform"] = "Succeeded", ["preview"] = $"{Marker} take {i}", ["insertion"] = Insertion, ["target"] = "notepad" }).ToArray()) },
+        "usage" => UsageBody?.DeepClone() as JsonObject ?? new JsonObject { ["audioPercent"] = 78, ["textTokenPercent"] = 12, ["textRequestPercent"] = 3, ["warn"] = true, ["atCap"] = false },
         "selection" => SelBody(),
         _ => new JsonObject(),
     };

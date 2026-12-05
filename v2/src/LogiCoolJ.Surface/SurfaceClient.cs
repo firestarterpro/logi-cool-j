@@ -212,8 +212,43 @@ public sealed class SurfaceClient(ISurfaceLinkFactory factory, SurfaceModel mode
         catch (Exception) { pending.TryRemove(id, out _); return null; }
     }
 
-    /// <summary>Fire an intent from a press or dial. The result matters only for stale-selection recovery, which RequestAsync applies.</summary>
-    public void Intent(string name, JsonObject? body = null) => _ = RequestAsync(name, body, stop.Token);
+    /// <summary>
+    /// Fire an intent from a press or dial. Stale-selection recovery is applied by RequestAsync; any other refusal becomes a short
+    /// toast (see <see cref="ToastForRefusal"/>) so a dead press is never silent. A timeout or a dropped link stays silent here: the
+    /// link state already shows it.
+    /// </summary>
+    public void Intent(string name, JsonObject? body = null) => _ = IntentAsync(name, body);
+
+    async Task IntentAsync(string name, JsonObject? body)
+    {
+        try
+        {
+            var res = await RequestAsync(name, body, stop.Token);
+            if (res is null) return;
+            if (res.Ok) return;
+            string? code = CodeOf(res);
+            if (code == "stale_selection") return; // RequestAsync already re-rendered with the host's selection
+            var toast = ToastForRefusal(code);
+            model.Update(m => m.SetToast(new Toast(toast.Text, toast.Severity,
+                // failures stay until the next press (spec section 4); the rest fade like any other toast
+                toast.Severity == "error" ? DateTimeOffset.MaxValue : Time.GetUtcNow().AddMilliseconds(1500))));
+        }
+        catch (Exception) { /* a malformed answer or a closing client never reaches the user as an unhandled task fault */ }
+    }
+
+    static string? CodeOf(Envelope res) => res.BodyObject["code"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null;
+
+    /// <summary>
+    /// Maps a host refusal code to the tile text and severity. The text is fixed here and never taken from the host, so a refusal can
+    /// not put transcript text or app names on the device.
+    /// </summary>
+    public static (string Text, string Severity) ToastForRefusal(string? code) => code switch
+    {
+        "protected_target" => ("PROTECTED", "warn"),
+        "unavailable" or "unsupported" => ("NOT AVAILABLE", "info"),
+        "not_found" => ("NO TAKE", "info"),
+        _ => ("FAILED", "error"),
+    };
 
     public async ValueTask DisposeAsync()
     {
