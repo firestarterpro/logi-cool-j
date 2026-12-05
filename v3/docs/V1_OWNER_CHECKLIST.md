@@ -8,14 +8,14 @@ General rollback for any hardware problem: quit the host (tray, Quit), reopen Lo
 
 One desk session validates every v1 mode so PR 11 can merge. Check numbers refer to the sections below; their steps are not repeated here. **GATE** = must pass for PR 11. **Nice** = should pass, does not block merge. Minutes are estimates for a clean run, not counting fixes. Run every command from a normal PowerShell window, not a terminal inside the Claude desktop app (see A1).
 
-**1. Logitech closed (Daily Mode), ~3 min, GATE.** Tray "Close Logitech and keep it closed..." or the Dashboard Settings card. The owner confirms on the desktop dialog; Logitech software stops and Logi Cool J owns the devices.
+**1. Start the host, ~3 min, GATE (prerequisite).** Start the host (A5). While Logitech runs it starts in simulator mode and says why; that is expected here.
+Rollback: quit the host from the tray.
+
+**2. Logitech closed (Daily Mode), ~3 min, GATE.** Tray "Close Logitech and keep it closed..." or the Dashboard Settings card. Confirm on the desktop dialog. Expected: Logitech software stops and stays stopped; the host stays in simulator mode, so nothing holds the devices yet.
 Rollback: Hand Back (block 12).
 
-**2. Hardware suite B1, ~15 min, tests 1 to 6 GATE, test 7 Nice.** Run it before the host starts, so nothing else holds the devices. Do not reopen Options+ here.
-Rollback: each row's own rollback in B1; leave Logitech closed until block 12.
-
-**3. Start host and Take over, ~5 min, GATE (prerequisite).** Start the host (A5). Expected: the Dashboard shows real devices, not the simulator. Click Take over.
-Rollback: quit the host from the tray.
+**3. Hardware suite B1, then Take over, ~17 min, B1 tests 1 to 6 GATE, test 7 Nice.** Run B1 now, while Logitech is closed and the host is still in simulator mode. Do not reopen Options+ here; skip B1's "reopen Options+" rollbacks until block 12. Then click **Take over**. Expected: the Dashboard shows the real devices, not the simulator.
+Rollback: each row's own rollback in B1; quit the host from the tray (quitting also relaunches Logitech).
 
 **4. MasterShell 8 to 15, ~25 min.** GATE: 8, 9, 10, 12, 13, 14, 15. Nice: 11. In check 10, use one real, read-only work command from the project (for example `git status`) so the project label and bounded output are proven.
 Rollback: Cancel on the Dashboard; clear the clipboard after 11.
