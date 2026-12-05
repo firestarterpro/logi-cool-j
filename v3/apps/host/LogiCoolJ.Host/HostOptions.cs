@@ -11,6 +11,8 @@ public sealed class HostOptions
     public int Port { get; private set; }
     public string? Token { get; private set; }
     public string? DashboardDir { get; private set; }
+    /// <summary>--api-info-file PATH: after start, write the loopback base URL and bearer token there (JSON) so a local helper such as the desk-session runner can call the API. The caller owns and deletes the file.</summary>
+    public string? ApiInfoFile { get; private set; }
 
     public static HostOptions Parse(string[] args)
     {
@@ -25,6 +27,7 @@ public sealed class HostOptions
                 case "--serve-dashboard": o.ServeDashboard = true; break;
                 case "--port" when i + 1 < args.Length && int.TryParse(args[i + 1], out var p): o.Port = p; i++; break;
                 case "--token" when i + 1 < args.Length: o.Token = args[++i]; break;
+                case "--api-info-file" when i + 1 < args.Length: o.ApiInfoFile = args[++i]; break;
                 case "--dashboard-dir" when i + 1 < args.Length: o.DashboardDir = args[++i]; break;
             }
         }

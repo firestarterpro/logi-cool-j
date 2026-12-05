@@ -6,6 +6,8 @@ General rollback for any hardware problem: quit the host (tray, Quit), reopen Lo
 
 ## Desk session run order (PR 11 merge gate)
 
+**Easiest way: run `v3\tools\desk-session\Start-DeskSession.cmd` (Setup, then just work).** Setup installs the latest app, checks the profile, starts the host, asks you to confirm Close Logitech, takes over, turns the input layer on and checks High Templar. It then stays open as a watcher that logs events and problems; press R for a report (copied to the clipboard) or Q to finish. `Start-DeskSession.cmd -Mode HandBack` hands Logitech back (block 12). The block list below is the manual fallback. Blocks 1 to 3 (Setup, B1 tests still manual), 11 and 12 are covered by the runner; blocks 4 to 10 are covered by real use plus the Watch log, or by `-Mode Guided` (blocks 4 partly, 5, 7, 8 one gesture, 11, 6 passive).
+
 One desk session validates every v1 mode so PR 11 can merge. Check numbers refer to the sections below; their steps are not repeated here. **GATE** = must pass for PR 11. **Nice** = should pass, does not block merge. Minutes are estimates for a clean run, not counting fixes. Run every command from a normal PowerShell window, not a terminal inside the Claude desktop app (see A1).
 
 **1. Start the host, ~3 min, GATE (prerequisite).** Start the host (A5). While Logitech runs it starts in simulator mode and says why; that is expected here.
