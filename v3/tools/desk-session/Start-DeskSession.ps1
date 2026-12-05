@@ -89,13 +89,14 @@ function Test-KeyWaiting { try { return [Console]::KeyAvailable } catch { return
 function Read-Verdict([string]$Question) {
     Say ''
     Say ('  ' + $Question) white -Bold
-    Say '  [Enter] yes / pass     [F] fail     [S] skip' gray
+    Say '  [Enter] or [Y] yes / pass     [F] fail     [S] skip' gray
     if ($script:DryRun) { Say '  (dry run: auto pass)' gray; return @{ V = 'pass'; Note = '' } }
     while ($true) {
         $k = Read-AnyKey
         if ($null -eq $k) { return @{ V = 'skip'; Note = 'no console' } }
         switch ($k.Key) {
             'Enter' { return @{ V = 'pass'; Note = '' } }
+            'Y' { return @{ V = 'pass'; Note = '' } }
             'F' { $n = Read-Host '  One line: what went wrong'; return @{ V = 'fail'; Note = (Get-Clean $n) } }
             'S' { return @{ V = 'skip'; Note = '' } }
         }

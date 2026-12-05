@@ -132,8 +132,12 @@ public sealed class DashboardApi
             var target = b.ReturnHwnd is { } h ? _rt.Context.ExplicitTarget(h)
                 : b.KeepReturnTarget == false ? new ReturnTarget(null, "unknown", null, Confidence.Unknown) : cur.Command.ReturnTarget;
             var project = string.IsNullOrWhiteSpace(b.ProjectId) ? null : b.ProjectId;
+            // A blank directory with a chosen project falls back to the project's root, as /stage does.
+            var dir = string.IsNullOrWhiteSpace(b.WorkingDirectory)
+                ? (project is null ? null : _rt.Profile.Current.FindProject(project)?.RootPath)
+                : b.WorkingDirectory;
             var cmd = new StagedCommand(b.Text ?? "", string.IsNullOrWhiteSpace(b.Shell) ? "auto" : b.Shell!, null,
-                string.IsNullOrWhiteSpace(b.WorkingDirectory) ? null : b.WorkingDirectory, project, target);
+                string.IsNullOrWhiteSpace(dir) ? null : dir, project, target);
             var tx = await _rt.Staging.EditAsync(id, cmd, default);
             return Results.Json(View(tx, true), Json);
         });

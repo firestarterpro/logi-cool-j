@@ -12,6 +12,15 @@ const SHELLS = [
   { v: 'cmd', t: 'cmd' },
 ];
 
+// Choosing a project fills the working directory with its root when the box is empty
+// or still holds the previous project's root. A directory the owner typed is kept.
+function withProject(f: Form, id: string, list: Project[]): Form {
+  const root = (pid: string) => list.find((p) => p.id === pid)?.rootPath ?? '';
+  const prev = root(f.project);
+  const dir = (!f.dir || (prev && f.dir === prev)) && root(id) ? root(id) : f.dir;
+  return { ...f, project: id, dir };
+}
+
 interface Form { text: string; shell: string; dir: string; project: string; returnHwnd: string }
 
 function formOf(v: StagingView): Form {
@@ -144,7 +153,7 @@ export function MasterShell({ reviewTx, clearReview }: PageProps) {
                     <small class="muted">Resolved: <b>{tx.command.shell}</b> ({tx.command.shellReason ?? '—'})</small>
                   </label>
                   <label class="field"><span>Project</span>
-                    <select value={form.project} onChange={(e) => setForm({ ...form, project: (e.target as HTMLSelectElement).value })} data-testid="project">
+                    <select value={form.project} onChange={(e) => setForm(withProject(form, (e.target as HTMLSelectElement).value, projects.data ?? []))} data-testid="project">
                       <option value="">(none)</option>
                       {(projects.data ?? []).map((p) => <option value={p.id} key={p.id}>{p.name}</option>)}
                     </select>
