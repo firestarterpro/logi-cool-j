@@ -4,6 +4,48 @@ Everything here needs a person and real devices. Software tests (simulator, synt
 
 General rollback for any hardware problem: quit the host (tray, Quit), reopen Logitech Options+. If a Keypad page key stays silent afterwards, unplug and replug the Keypad once. If the Dialpad stops responding, turn it off and on.
 
+## Desk session run order (PR 11 merge gate)
+
+One desk session validates every v1 mode so PR 11 can merge. Check numbers refer to the sections below; their steps are not repeated here. **GATE** = must pass for PR 11. **Nice** = should pass, does not block merge. Minutes are estimates for a clean run, not counting fixes. Run every command from a normal PowerShell window, not a terminal inside the Claude desktop app (see A1).
+
+**1. Logitech closed (Daily Mode), ~3 min, GATE.** Tray "Close Logitech and keep it closed..." or the Dashboard Settings card. The owner confirms on the desktop dialog; Logitech software stops and Logi Cool J owns the devices.
+Rollback: Hand Back (block 12).
+
+**2. Hardware suite B1, ~15 min, tests 1 to 6 GATE, test 7 Nice.** Run it before the host starts, so nothing else holds the devices. Do not reopen Options+ here.
+Rollback: each row's own rollback in B1; leave Logitech closed until block 12.
+
+**3. Start host and Take over, ~5 min, GATE (prerequisite).** Start the host (A5). Expected: the Dashboard shows real devices, not the simulator. Click Take over.
+Rollback: quit the host from the tray.
+
+**4. MasterShell 8 to 15, ~25 min.** GATE: 8, 9, 10, 12, 13, 14, 15. Nice: 11. In check 10, use one real, read-only work command from the project (for example `git status`) so the project label and bounded output are proven.
+Rollback: Cancel on the Dashboard; clear the clipboard after 11.
+
+**5. Ready Workspace 16 to 17, ~10 min, GATE.**
+Rollback: close the extra windows by hand.
+
+**6. Completion Catcher 18, ~10 min, GATE.** Needs one real Claude Code turn; switch windows while it runs.
+Rollback: Ack, or delete files in `inbox\completion`.
+
+**7. Text Forge 19, ~5 min, GATE.** Run with the network off.
+Rollback: Restore original.
+
+**8. Input layer: Lift Back gestures with Logitech closed, ~15 min, GATE.** Turn the input layer on from the tray. Make one gesture in each direction and one click through Logi Cool J (Stage B routing). Then sleep the PC or power-cycle the Lift, and repeat one gesture after it reconnects. Expected: each gesture fires once, the pointer stays still while held, and nothing touches Options+ settings. Record any failure; do not change Options+.
+Rollback: input layer off from the tray or the kill chord (Ctrl+Alt+Shift+Pause); Hand Back restores diverts.
+
+**9. Input layer: MX Keys layer key smoke, ~5 min, GATE.** Hold the owner's configured layer key, press one mapped key, release. Expected: the action runs once and no key stays down.
+Rollback: kill chord, or layer off from the tray.
+
+**10. Sleep/wake re-acquire (check 22), ~10 min, GATE.** Host in direct mode, as written in 22.
+Rollback: Reconnect in the tray, then block 12.
+
+**11. High Templar page, ~2 min, GATE (honesty check only).** Open the High Templar page. Expected: it says "unavailable" and shows no fake device data. Real High Templar checks wait for its transport.
+Rollback: none; read-only.
+
+**12. Hand Back, ~3 min, GATE.** Use Hand back to Logitech, then reopen Options+. Expected: Options+ controls the Keypad and Dialpad again; page keys and dial work (check 21).
+Rollback: quit the host, replug the Keypad, turn the Dialpad off and on.
+
+Total for a clean run: about 108 minutes. Nice-to-have items (B1 test 7, MasterShell check 11) add about 5 minutes if run.
+
 ## A. One-time setup
 
 1. Open a normal PowerShell window (Start menu), not a terminal inside a packaged app such as the Claude desktop app. Reason: processes started by a packaged (MSIX) app have their `%LOCALAPPDATA%` writes redirected into the app's private package folder, so the host would read and write a different data root than the one setup created.
