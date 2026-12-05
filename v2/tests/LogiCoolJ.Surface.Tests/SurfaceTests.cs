@@ -94,7 +94,7 @@ public class ClientAndPageTests
         Assert.Equal(TileStyle.Dim, r.Ctl.Face(0).Style);
         Assert.StartsWith("Record", r.Ctl.Face(6).Lines[0]);
         r.Ctl.Press(2);
-        await Rig.Until(() => r.Last("mode.select")?["mode"]?.GetValue<string>() == "codex");
+        await Rig.Until(() => r.Last("mode.select")?["mode"]?.GetValue<int>() == 8);
         await Rig.Until(() => r.Ctl.Face(2).Style == TileStyle.Active);
         r.Ctl.Press(6);
         await Rig.Until(() => r.Count("record.toggle") == 1);
@@ -108,9 +108,9 @@ public class ClientAndPageTests
         Assert.Equal(Pages.Takes, r.Ctl.Page.Id);
         Assert.Contains("take 0", string.Join(" ", r.Ctl.Face(0).Lines));
         r.Ctl.Press(1);
-        await Rig.Until(() => r.Last("transcript.select")?["id"]?.GetValue<string>() == "t1");
+        await Rig.Until(() => r.Last("transcript.select")?["id"]?.GetValue<string>() == "22222222-2222-2222-2222-222222222221");
         r.Ctl.Press(4);
-        await Rig.Until(() => r.Last("transcript.copy")?["id"]?.GetValue<string>() == "t1");
+        await Rig.Until(() => r.Last("transcript.copy")?["id"]?.GetValue<string>() == "22222222-2222-2222-2222-222222222221");
         Assert.Equal(TileStyle.Dim, r.Ctl.Face(2).Style); // empty third slot
         r.Ctl.DialPress();
         Assert.Equal(Pages.Lens, r.Ctl.Page.Id);
@@ -149,7 +149,7 @@ public class ClientAndPageTests
         r.Ctl.Dial(3);
         Assert.Contains("Copilot", string.Join(" ", r.Ctl.Face(2).Lines)); // dial picks the retransform mode (codex -> copilot)
         r.Ctl.Press(2);
-        await Rig.Until(() => r.Last("selection.transform")?["mode"]?.GetValue<string>() == "copilot");
+        await Rig.Until(() => r.Last("selection.transform")?["mode"]?.GetValue<int>() == 9);
         r.Ctl.Press(0); r.Ctl.Press(1); r.Ctl.Press(3); r.Ctl.Press(6); r.Ctl.Press(7);
         await Rig.Until(() => r.Count("selection.copy") == 1 && r.Count("selection.insert") == 1 && r.Count("selection.highlight") == 1);
         await Rig.Until(() => r.Last("selection.open")?["edit"]?.GetValue<bool>() == true);

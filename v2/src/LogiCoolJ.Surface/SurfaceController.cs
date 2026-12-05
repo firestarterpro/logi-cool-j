@@ -127,7 +127,7 @@ public sealed class SurfaceController
         {
             case "page": GoTo(arg ?? Pages.Modes); break;
             case "mode.select":
-                if (ModeAt(int.Parse(arg ?? "0")) is { } m) Send("mode.select", new JsonObject { ["mode"] = m.Id });
+                if (ModeAt(int.Parse(arg ?? "0")) is { } m) Send("mode.select", new JsonObject { ["mode"] = ViewParser.ModeIdNode(m.Id) });
                 break;
             case "record.toggle": Send("record.toggle"); break;
             case "transcript.insert" or "transcript.copy":
@@ -135,7 +135,7 @@ public sealed class SurfaceController
                 else Toast("NO TAKE");
                 break;
             case "transcript.transform":
-                if (ActiveTake() is { } tt) Send(action, new JsonObject { ["id"] = tt.Id, ["mode"] = model.Session.Mode });
+                if (ActiveTake() is { } tt) Send(action, new JsonObject { ["id"] = tt.Id, ["mode"] = ViewParser.ModeIdNode(model.Session.Mode) });
                 break;
             case "take.pick":
                 pickedTake = int.Parse(arg ?? "0");
@@ -156,7 +156,7 @@ public sealed class SurfaceController
                 if (model.Selection.Selected) Send(action); else Toast("SELECT TEXT");
                 break;
             case "selection.transform":
-                if (model.Selection.Selected) Send(action, new JsonObject { ["mode"] = TransformMode()?.Id ?? model.Session.Mode });
+                if (model.Selection.Selected) Send(action, new JsonObject { ["mode"] = ViewParser.ModeIdNode(TransformMode()?.Id ?? model.Session.Mode) });
                 else Toast("SELECT TEXT");
                 break;
             case "pack":

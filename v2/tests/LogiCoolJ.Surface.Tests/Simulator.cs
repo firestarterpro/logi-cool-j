@@ -7,7 +7,8 @@ using System.Threading.Channels;
 namespace LogiCoolJ.Surface.Tests;
 
 /// <summary>
-/// High Templar stand-in that publishes every view in the shapes Logi Cool J assumes (docs/high-templar-surface.md) with synthetic text.
+/// High Templar stand-in that publishes every view in the snapshot shapes of contract section 6.1 (the same shapes the real host's
+/// fixtures contain: numeric mode ids, <c>modes</c>/<c>takes</c> arrays, <c>modeLabel</c>, <c>lastInsertion</c>, ...) with synthetic text.
 /// Every synthetic chunk contains <see cref="Marker"/> so log scans can prove no body leaked.
 /// </summary>
 public sealed class SimServer
@@ -19,7 +20,8 @@ public sealed class SimServer
     public List<string> Chunks { get; } = Enumerable.Range(1, 20).Select(i => $"{Marker} chunk {i:00} says hello").ToList();
     public int Page;
     public int Anchor = -1, Active = -1;
-    public string Mode = "clean";
+    public string Mode = "1";
+    public static readonly (int Id, string Label, string Tier)[] ModeTable = [(0, "Raw", "core"), (1, "Clean", "core"), (8, "Codex / Agent", "core"), (9, "Copilot / Chat", "core"), (13, "Tight", "core"), (10, "Handoff", "core"), (20, "Grocery", "oneshot")];
     public string Version = "v1";
     readonly HashSet<string> subscribed = [];
     public ConcurrentQueue<Envelope> Outbox { get; } = new();
@@ -52,9 +54,9 @@ public sealed class SimServer
                 {
                     "lens" => new Envelope(1, "res", req.Id, req.Name, true, WithOk(LensBody())),
                     "selection" => Ok(req, SelBody()),
-                    _ => Then(Ok(req), () => Emit(v)),
+                    _ => Ok(req, Body(v)), // contract 6.1: the response is the snapshot; nothing is pushed until it changes
                 };
-            case "mode.select": Mode = b["mode"]!.GetValue<string>(); Emit("session"); return Ok(req);
+            case "mode.select": Mode = b["mode"] is JsonValue mv && mv.TryGetValue<int>(out var mi) ? mi.ToString() : b["mode"]!.GetValue<string>(); Emit("session"); Emit("modes"); return Ok(req);
             case "lens.page": Page = Math.Clamp(Page + b["delta"]!.GetValue<int>(), 0, PageCount - 1); Emit("lens"); return Ok(req);
             case "selection.set":
                 int i = IndexOf(b["chunkId"]!.GetValue<string>());
@@ -99,25 +101,31 @@ public sealed class SimServer
     public void Emit(string view)
     {
         if (!subscribed.Contains(view)) return;
-        JsonObject body = view switch
-        {
-            "lens" => LensBody(),
-            "session" => new JsonObject { ["state"] = "idle", ["mode"] = Mode, ["target"] = "Notepad", ["provider"] = "groq", ["pack"] = "L1", ["clipboard"] = "restore", ["take"] = 2 },
-            "modes" => new JsonObject
-            {
-                ["active"] = Mode,
-                ["items"] = new JsonArray(new[] { "raw", "clean", "codex", "copilot", "tight", "handoff" }
-                    .Select(m => (JsonNode)new JsonObject { ["id"] = m, ["label"] = char.ToUpper(m[0]) + m[1..], ["tier"] = "core" })
-                    .Append(new JsonObject { ["id"] = "grocery", ["label"] = "Grocery", ["tier"] = "oneshot" }).ToArray()),
-            },
-            "takes" => new JsonObject { ["items"] = new JsonArray(Enumerable.Range(0, 2).Select(i => (JsonNode)new JsonObject
-                { ["id"] = $"t{i}", ["slot"] = i, ["captured"] = DateTimeOffset.UtcNow.AddMinutes(-i - 1).ToString("O"), ["mode"] = Mode, ["preview"] = $"{Marker} take {i}", ["insertion"] = "Confirmed", ["target"] = "Notepad" }).ToArray()) },
-            "usage" => new JsonObject { ["capPercent"] = 78 },
-            "selection" => SelBody(),
-            _ => new JsonObject(),
-        };
-        Outbox.Enqueue(new Envelope(1, "evt", "s-" + view, "view.changed", view is "lens" or "takes", new JsonObject { ["view"] = view, ["body"] = body }));
+        Outbox.Enqueue(new Envelope(1, "evt", "s-" + view, "view.changed", view is "lens" or "takes", new JsonObject { ["view"] = view, ["body"] = Body(view) }));
     }
+
+    JsonObject Body(string view) => view switch
+    {
+        "lens" => LensBody(),
+        "service" => new JsonObject { ["available"] = true, ["contract"] = new JsonObject { ["major"] = Major, ["minor"] = 0 }, ["serverVersion"] = "sim" },
+        "session" => new JsonObject
+        {
+            ["state"] = "idle", ["mode"] = int.Parse(Mode), ["modeLabel"] = ModeTable.First(m => m.Id.ToString() == Mode).Label, ["armedMode"] = null,
+            ["activeTranscriptId"] = "11111111-1111-1111-1111-111111111111", ["target"] = "Notepad", ["provider"] = "Groq",
+            ["clipboardPolicy"] = "KeepDictatedText", ["lastInsertion"] = "Unconfirmed", ["failureReason"] = null, ["privacyBlank"] = false
+        },
+        "modes" => new JsonObject
+        {
+            ["modes"] = new JsonArray(ModeTable.Select((m, i) => (JsonNode)new JsonObject
+                { ["id"] = m.Id, ["label"] = m.Label, ["tier"] = m.Tier, ["slot"] = i + 1, ["current"] = m.Id.ToString() == Mode }).ToArray()),
+        },
+        "takes" => new JsonObject { ["takes"] = new JsonArray(Enumerable.Range(0, 2).Select(i => (JsonNode)new JsonObject
+            { ["id"] = $"22222222-2222-2222-2222-22222222222{i}", ["slot"] = i + 1, ["captured"] = DateTimeOffset.UtcNow.AddMinutes(-i - 1).ToString("O"), ["mode"] = int.Parse(Mode),
+              ["transform"] = "Succeeded", ["preview"] = $"{Marker} take {i}", ["insertion"] = "Confirmed", ["target"] = "notepad" }).ToArray()) },
+        "usage" => new JsonObject { ["audioPercent"] = 78, ["textTokenPercent"] = 12, ["textRequestPercent"] = 3, ["warn"] = true, ["atCap"] = false },
+        "selection" => SelBody(),
+        _ => new JsonObject(),
+    };
 
     JsonObject SelBody() => Active < 0 ? new JsonObject { ["selected"] = false } : new JsonObject
     {

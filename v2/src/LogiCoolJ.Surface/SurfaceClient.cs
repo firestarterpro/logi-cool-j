@@ -102,8 +102,9 @@ public sealed class SurfaceClient(ISurfaceLinkFactory factory, SurfaceModel mode
             if (view == "lens")
                 p["params"] = new JsonObject { ["textRef"] = "active", ["layout"] = "grid", ["rows"] = s.Rows, ["cols"] = s.Cols, ["anchor"] = new JsonObject { ["page"] = 0 } };
             var res = await RequestAsync("view.subscribe", p, ct);
-            if (res is { Ok: true } && res.Body?["cells"] is not null && view == "lens") ApplyView("lens", res.Body);
-            else if (res is { Ok: true } && view == "selection" && res.Body?["selected"] is not null) ApplyView("selection", res.Body);
+            // Contract 6.1: the subscribe response IS the current snapshot of that view, and nothing is pushed until it changes. Applying only
+            // lens and selection here left session, modes, takes and usage empty until something changed.
+            if (res is { Ok: true } && res.Body is { } snap && snap["available"]?.GetValue<bool>() != false) ApplyView(view, snap);
         }
         return true;
     }
