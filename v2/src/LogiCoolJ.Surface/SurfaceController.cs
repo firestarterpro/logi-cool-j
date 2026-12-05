@@ -159,7 +159,7 @@ public sealed class SurfaceController
                 break;
             case "selection.transform":
                 // Contract section 7: selection.transform takes the mode NAME (unlike mode.select and transcript.transform, which accept the id).
-                if (model.Selection.Selected) Send(action, new JsonObject { ["mode"] = TransformMode()?.Label ?? Label(model.Session.Mode) });
+                if (model.Selection.Selected) Send(action, new JsonObject { ["mode"] = TransformModeName() });
                 else Toast("SELECT TEXT");
                 break;
             case "pack":
@@ -216,6 +216,13 @@ public sealed class SurfaceController
         var c = CoreModes();
         int i = c.ToList().FindIndex(m => m.Id == model.Session.Mode);
         return Math.Max(0, i);
+    }
+
+    /// <summary>The mode NAME the host matches by. A real snapshot carries the full name as the label; the pre-snapshot fallback modes carry it as a non-numeric id.</summary>
+    string TransformModeName()
+    {
+        if (TransformMode() is not { } m) return Label(model.Session.Mode);
+        return m.Id.Length > 0 && !m.Id.All(char.IsDigit) ? m.Id : m.Label;
     }
 
     ModeItem? TransformMode() { var c = CoreModes(); return c.Count == 0 ? null : c[Math.Clamp(TransformIndex(), 0, c.Count - 1)]; }
