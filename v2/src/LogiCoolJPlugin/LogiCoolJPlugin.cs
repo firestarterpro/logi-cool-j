@@ -37,11 +37,17 @@ namespace Loupedeck.LogiCoolJPlugin
 
         internal StepRunner Runner { get; private set; }
 
+        // High Templar surface (docs/high-templar-surface.md). Independent of keys.yaml.
+        internal HighTemplarHost HighTemplar { get; private set; }
+
         // Slot, status and page actions subscribe and redraw their images.
         internal event Action Redraw;
 
         public override void Load()
         {
+            this.HighTemplar = new HighTemplarHost(this.Assembly.GetName().Version?.ToString(3) ?? "0.0.0");
+            this.HighTemplar.Start();
+
             this.Presenter = new SlotPresenter(kind => kind == SlotKind.Test ? this.DeviceTest : this.Keys);
             if (this.TryGetPluginSetting(PageSetting, out var saved) && Int32.TryParse(saved, out var page))
             {
@@ -77,6 +83,7 @@ namespace Loupedeck.LogiCoolJPlugin
 
         public override void Unload()
         {
+            this.HighTemplar?.Dispose();
             this.Keys?.Dispose();
             this.DeviceTest?.Dispose();
         }
