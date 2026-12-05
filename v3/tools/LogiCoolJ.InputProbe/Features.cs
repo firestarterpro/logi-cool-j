@@ -254,7 +254,6 @@ internal static class Features
             C(Has(Hidpp.FeatureReprog), $"Reprog feature {Hidpp.FeatureReprog:X4} present (page keys / divert)");
             C(Has(Hidpp.FeatureBrightness), $"Brightness feature {Hidpp.FeatureBrightness:X4} present (adapter sets brightness by id)");
             C(Ok(Hidpp.FeatureBrightness, Hidpp.BrightnessGet), $"Brightness getter fn{Hidpp.BrightnessGet} answers (adapter comment: 'Get is the standard number, NOT probed')");
-            C(Has(Hidpp.FeatureBattery), $"Battery feature {Hidpp.FeatureBattery:X4} present");
             C(Cids(KeypadProtocol.PageKeyCids), "page-key CIDs " + string.Join("/", KeypadProtocol.PageKeyCids.Select(c => c.ToString("X4"))) + " exist in the control list");
         }
         else if (rep.Pid == 0xBC00)
@@ -321,7 +320,7 @@ internal static class Features
             var per = div.Where(c => (c.RepFlags!.Value & 0x04) != 0).ToList();
             string L(IEnumerable<Control> cs) => string.Join(" ", cs.Select(c => $"{c.Cid:X4}{(Inventory.CidName(c.Cid) is { Length: > 0 } n ? "(" + n + ")" : "")}"));
             if (div.Count == 0) Console.WriteLine($"   {r.Role}: no control diverted; Stage B must divert for itself (nothing inherited).");
-            else Console.WriteLine($"   {r.Role}: diverted [{L(div)}]" + (per.Count > 0 ? $"; diverted+persist [{L(per)}] -> survives process exit, Stage B needs an explicit re-divert/undivert on takeover." : "; none flagged persist -> should clear when the owner closes."));
+            else Console.WriteLine($"   {r.Role}: diverted [{L(div)}]" + (per.Count > 0 ? $"; diverted+persist [{L(per)}] -> survives process exit, Stage B needs an explicit re-divert/undivert on takeover." : "; temporary divert only (no persist flag). Per E11 it stays on the device until the device reconnects or wakes, so Logi Cool J must set the divert state itself at takeover."));
         }
         Console.WriteLine("2. Wireless / config change:");
         foreach (var r in reports.Where(r => r.Session != null))
