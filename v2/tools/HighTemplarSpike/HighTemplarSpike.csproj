@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Transport spike (brief, contract section 11): the real High Templar engine (SurfacePipeServer + SurfaceEndpoint,
+       read from an existing High Templar build, never rebuilt from here) against the Logi Cool J surface client.
+       Build: dotnet run -p:HighTemplarEngine=<path to HighTemplar.Engine.dll> -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <HighTemplarEngine Condition="'$(HighTemplarEngine)' == ''">C:\Templar Archives\Forge\high-templar-wt\src\HighTemplar.Engine\bin\Release\net8.0\HighTemplar.Engine.dll</HighTemplarEngine>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LogiCoolJ.Surface\LogiCoolJ.Surface.csproj" />
+    <Reference Include="HighTemplar.Engine"><HintPath>$(HighTemplarEngine)</HintPath></Reference>
+  </ItemGroup>
+</Project>

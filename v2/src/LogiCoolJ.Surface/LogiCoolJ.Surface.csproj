@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- High Templar surface client (contract logi-surface-v1): pipe transport, views, intents, page manifests,
+       tile faces and dial quantizer. No Logi SDK reference, so everything here is testable without the device. -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <RootNamespace>LogiCoolJ.Surface</RootNamespace>
+  </PropertyGroup>
+</Project>
