@@ -19,25 +19,28 @@ public class SpawningPoolSafeControlsTests
     }
 
     [Fact]
-    public void ShowPendingReviewCount_ReadsMetadataContract()
+    public void ShowPendingReviewCount_ReadsContractV1Counts()
     {
         const string fixture = """
-        [
-          { "RegistryId": "proj-logi-cool-j", "ProposedLinksAwaitingReview": 3 }
-        ]
+        {
+          "contract": "spawning-pool/authority-map",
+          "contractVersion": "1.0.0",
+          "status": "ok",
+          "counts": { "proposed": 3, "confirmed": 2, "retired": 0 }
+        }
         """;
         var controls = new SpawningPoolSafeControls(_ => (0, fixture, string.Empty));
         var res = controls.Execute(SafeControlAction.ShowPendingReviewCount, "proj-logi-cool-j");
 
         Assert.True(res.Allowed);
-        Assert.Equal("supported", res.State);
+        Assert.Equal("ok", res.State);
         Assert.Equal(3, res.PendingReviewCount);
     }
 
     [Fact]
     public void UnavailableCli_FailsSafely()
     {
-        var controls = new SpawningPoolSafeControls(_ => (3, string.Empty, "offline"));
+        var controls = new SpawningPoolSafeControls(_ => (3, string.Empty, "vault-not-found"));
         var res = controls.Execute(SafeControlAction.ShowPendingReviewCount);
 
         Assert.False(res.Allowed);

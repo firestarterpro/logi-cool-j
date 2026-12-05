@@ -16,15 +16,16 @@ public sealed record SafeControlResult(
     bool Allowed,
     string State,
     int PendingReviewCount,
-    string Message,
-    string? DeepLinkUri = null);
+    string Message);
 
 /// <summary>
-/// Safe-only Spawning Pool hardware/surface controls for Logi Cool J.
+/// Safe-only Spawning Pool Contract v1 (1.0.0) hardware/surface controls for Logi Cool J.
 /// Never maps reveal, copy secret, confirm link, deploy, or rotate authority.
 /// </summary>
 public sealed class SpawningPoolSafeControls
 {
+    public const string ExpectedContract = "spawning-pool/authority-map";
+
     private static readonly string[] ForbiddenActions =
     [
         "reveal", "copysecret", "confirmlink", "deploy", "rotate"
@@ -47,58 +48,64 @@ public sealed class SpawningPoolSafeControls
         return action switch
         {
             SafeControlAction.OpenAuthorityAndReview => new SafeControlResult(
-                true, "supported", 0, "Open Authority & Review",
-                string.IsNullOrWhiteSpace(projectId)
-                    ? "spawningpool://authority"
-                    : $"spawningpool://authority?project={Uri.EscapeDataString(projectId)}"),
+                true, "ok", 0, "Open Authority & Review"),
 
             SafeControlAction.OpenImpactView => new SafeControlResult(
-                true, "supported", 0, "Open Impact View",
-                string.IsNullOrWhiteSpace(projectId)
-                    ? "spawningpool://impact"
-                    : $"spawningpool://impact?project={Uri.EscapeDataString(projectId)}"),
+                true, "ok", 0, "Open Impact View"),
 
             SafeControlAction.LockSpawningPool => new SafeControlResult(
-                true, "supported", 0, "Lock Spawning Pool requested", "spawningpool://lock"),
+                true, "ok", 0, "Lock Spawning Pool requested"),
 
             SafeControlAction.ClearClipboard => new SafeControlResult(
-                true, "supported", 0, "Clipboard cleared"),
+                true, "ok", 0, "Clipboard cleared"),
 
-            SafeControlAction.ShowPendingReviewCount => GetPendingReviewCount(projectId),
+            SafeControlAction.ShowPendingReviewCount => GetPendingReviewCount(projectId ?? "proj-logi-cool-j"),
 
-            _ => new SafeControlResult(false, "unsupported", 0, "Unsupported control action.")
+            _ => new SafeControlResult(false, "unsupported-version", 0, "Unsupported control action.")
         };
     }
 
-    private SafeControlResult GetPendingReviewCount(string? projectId)
+    private SafeControlResult GetPendingReviewCount(string projectId)
     {
-        var args = string.IsNullOrWhiteSpace(projectId)
-            ? "operational-view --format json"
-            : $"operational-view --project {projectId} --format json";
-
-        var (exitCode, stdOut, stdErr) = _cliRunner(args);
-        if (exitCode == 4)
-            return new SafeControlResult(false, "unsupported", 0, "Spawning Pool vault schema is older than v5.");
-        if (exitCode != 0 || string.IsNullOrWhiteSpace(stdOut))
-            return new SafeControlResult(false, "unavailable", 0, string.IsNullOrWhiteSpace(stdErr) ? "Spawning Pool unavailable." : stdErr.Trim());
+        var (exitCode, stdOut, stdErr) = _cliRunner($"contract-v1 --project {projectId} --contract-version 1.0.0");
+        if (string.IsNullOrWhiteSpace(stdOut))
+        {
+            var state = exitCode == 2 ? "unsupported-version" : "unavailable";
+            return new SafeControlResult(false, state, 0,
+                string.IsNullOrWhiteSpace(stdErr) ? "Spawning Pool unavailable." : stdErr.Trim());
+        }
 
         try
         {
             using var doc = JsonDocument.Parse(stdOut);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array)
-                return new SafeControlResult(false, "unsupported", 0, "Unexpected operational-view payload.");
-
-            int total = 0;
-            foreach (var item in doc.RootElement.EnumerateArray())
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("contract", out var contractProp) ||
+                contractProp.GetString() != ExpectedContract ||
+                !root.TryGetProperty("contractVersion", out var verProp) ||
+                !(verProp.GetString() ?? string.Empty).StartsWith("1.", StringComparison.Ordinal))
             {
-                if (item.TryGetProperty("ProposedLinksAwaitingReview", out var prop) && prop.TryGetInt32(out var count))
-                    total += count;
+                return new SafeControlResult(false, "unsupported-version", 0, "Unsupported Spawning Pool contract.");
             }
-            return new SafeControlResult(true, "supported", total, $"{total} pending review(s)");
+
+            var status = root.TryGetProperty("status", out var statusProp) ? statusProp.GetString() ?? "empty" : "empty";
+            if (status is "unavailable" or "unsupported-version")
+            {
+                return new SafeControlResult(false, status, 0, $"Spawning Pool status: {status}");
+            }
+
+            int proposed = 0;
+            if (root.TryGetProperty("counts", out var countsProp) &&
+                countsProp.TryGetProperty("proposed", out var proposedProp) &&
+                proposedProp.TryGetInt32(out var count))
+            {
+                proposed = count;
+            }
+
+            return new SafeControlResult(true, status, proposed, $"{proposed} pending review(s)");
         }
         catch (JsonException ex)
         {
-            return new SafeControlResult(false, "unsupported", 0, $"Invalid contract JSON: {ex.Message}");
+            return new SafeControlResult(false, "unsupported-version", 0, $"Invalid contract JSON: {ex.Message}");
         }
     }
 
