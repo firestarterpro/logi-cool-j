@@ -177,7 +177,8 @@ function Get-Fake([string]$M, [string]$P, $B) {
                 dataRootInfo = [pscustomobject]@{ virtualized = $false } } }
         '^GET /api/logitech/closed$' { return [pscustomobject]@{ available = $true; closed = $script:Fk.closed; problem = $null } }
         '^POST /api/logitech/closed$' { $script:Fk.closed = [bool]$B.closed; return [pscustomobject]@{ confirmed = $true; status = [pscustomobject]@{ closed = $script:Fk.closed } } }
-        '^POST /api/hardware/takeover$' { $script:Fk.mode = 'direct'; return [pscustomobject]@{ ok = $true; message = 'ok'; mode = 'direct' } }
+        '^POST /api/hardware/takeover$' { $script:Fk.mode = 'direct'; return [pscustomobject]@{ ok = $true; message = 'ok'; mode = 'direct'; discovery = (Get-Fake 'GET' '/api/hardware/discovery' $null) } }
+        '^GET /api/hardware/discovery$' { return [pscustomobject]@{ logitechProcesses = @(); interfacesDiscovered = @(1, 2, 3); interfacesMatched = @([pscustomobject]@{ pid = 'C354'; role = 'keypad' }, [pscustomobject]@{ pid = 'BC00'; role = 'dialpad' }); rejected = @(); devicesClaimed = 2; optionsPlusMayHoldDevices = $false; slots = @([pscustomobject]@{ kind = 'Keypad'; state = 'Claimed'; detail = '' }, [pscustomobject]@{ kind = 'Dialpad'; state = 'Claimed'; detail = '' }) } }
         '^POST /api/hardware/release$' { return [pscustomobject]@{ message = 'released' } }
         '^GET /api/input/status$' { $script:Fk.polls++; return [pscustomobject]@{ configured = $true; running = $true; enabled = $script:Fk.input; lastTriggerAt = ('2026-01-01T00:00:0{0}Z' -f [int][math]::Floor($script:Fk.polls / 6)); lastTrigger = 'fake.gesture' } }
         '^POST /api/input/enabled$' { $script:Fk.input = [bool]$B.enabled; return [pscustomobject]@{ configured = $true; running = $true; enabled = $script:Fk.input } }
@@ -473,7 +474,7 @@ function Start-Watch {
 
 # ---------------------------------------------------------------- SETUP mode
 function Invoke-Setup([switch]$NoWatch) {
-    $script:StepTotal = $(if ($NoWatch) { 10 } else { 8 })
+    $script:StepTotal = $(if ($NoWatch) { 11 } else { 8 })
     $abort = $false
     $s = Invoke-Step 'Install latest app' 'Nothing changed on failure; the previous app folder is kept as app.previous-<time>.' {
         if ($SkipInstall) { Set-StepSkip 'Install skipped by -SkipInstall'; return }
@@ -510,16 +511,29 @@ function Invoke-Setup([switch]$NoWatch) {
         Say ''; Say '  >>> A dialog "Close Logitech?" is now on your desktop. Click YES. <<<' yellow -Bold
         $r = Invoke-Api POST '/api/logitech/closed' @{ closed = $true } 240
         Add-Check 'you confirmed the dialog' ([bool]$r.confirmed) ''
+        if ($r.confirmed) { $script:ClosedByRun = $true }
         if ($r.confirmed) { $c2 = Invoke-Api GET '/api/logitech/closed'; Add-Check 'host reports Logitech closed' ([bool]$c2.closed) ([string]$c2.problem) }
     }
     if ($s -eq 'FAIL') { return $s }
-    $s = Invoke-Step 'Take over the devices' 'Run Start-DeskSession.cmd -Mode HandBack.' {
-        $r = Invoke-Api POST '/api/hardware/takeover' $null 60
+    $s = Invoke-Step 'Take over the devices' 'Automatic Hand Back runs on failure (Gate mode); otherwise run Start-DeskSession.cmd -Mode HandBack.' {
+        $r = Invoke-Api POST '/api/hardware/takeover' $null 90
         Add-Check 'take over' ([bool]$r.ok) ([string]$r.message)
+        $d = $r.discovery
+        if ($null -eq $d) { $d = Invoke-Api GET '/api/hardware/discovery' $null 30 }
+        Show-Discovery $d
+        $kp = Get-ClaimedKinds $d
+        if (-not ($kp -contains 'dialpad')) {
+            Say ''; Say '  >>> The Dialpad is not connected (Bluetooth sleeps when idle). Turn the big dial once to wake it. <<<' yellow -Bold
+            $w = Wait-Until { (Get-ClaimedKinds (Invoke-Api GET '/api/hardware/discovery' $null 15)) -contains 'dialpad' } 30 'the Dialpad to wake and be claimed'
+            $d = Invoke-Api GET '/api/hardware/discovery' $null 30
+            if ($w -ne 'ok') { Show-Discovery $d }
+            $kp = Get-ClaimedKinds $d
+        }
         $st = Invoke-Api GET '/api/state'
         Add-Check 'host in direct mode' ($st.hardwareMode -eq 'direct') ([string]$st.hardwareMode)
-        $cl = @($st.devices | Where-Object { $_.state -eq 'claimed' }).Count
-        Add-Check 'real devices claimed' ($cl -ge 1) ("$cl claimed")
+        Add-Check 'Keypad claimed' ($kp -contains 'keypad') ''
+        Add-Check 'Dialpad claimed' ($kp -contains 'dialpad') ''
+        Add-Check 'Options+ not holding the devices' (-not [bool]$d.optionsPlusMayHoldDevices) ((@($d.logitechProcesses) -join ', '))
     }
     if ($s -eq 'FAIL') { return $s }
     [void](Invoke-Step 'Turn the input layer on' 'Input layer off from the tray, or the kill chord Ctrl+Alt+Shift+Pause.' {
@@ -538,10 +552,50 @@ function Invoke-Setup([switch]$NoWatch) {
 }
 
 
-# ---------------------------------------------------------------- GATE mode (PR 11 merge gate, ~3-5 min of owner time)
+function Get-ClaimedKinds($d) {
+    if ($null -eq $d) { return @() }
+    return @(@($d.slots) | Where-Object { ([string]$_.state) -eq 'claimed' } | ForEach-Object { ([string]$_.kind).ToLowerInvariant() })
+}
+function Show-Discovery($d) {
+    if ($null -eq $d) { Say '  (no discovery report from the host)' yellow; return }
+    Say ('  Logitech processes: ' + $(if (@($d.logitechProcesses).Count) { @($d.logitechProcesses) -join ', ' } else { 'none' })) gray
+    Say ('  Interfaces discovered: {0}   matched: {1}   devices claimed: {2}' -f @($d.interfacesDiscovered).Count, @($d.interfacesMatched).Count, [int]$d.devicesClaimed) white
+    foreach ($m in @($d.interfacesMatched)) { Say ('    matched  ' + (($m.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ')) gray }
+    foreach ($x in @($d.rejected)) { Say ('    rejected ' + (($x.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ')) gray }
+    foreach ($sl in @($d.slots)) { Say ('    slot     {0}: {1} {2}' -f $sl.kind, $sl.state, $sl.detail) gray }
+    if ($d.optionsPlusMayHoldDevices) { Say '  Options+ may still hold the devices.' yellow }
+    $script:LastDiscovery = $d
+}
+
+# ---------------------------------------------------------------- GATE mode
+function Invoke-PreState {
+    $script:StepTotal = 11
+    return (Invoke-Step 'Check the current desk state' 'Quit Logi Cool J from its tray icon (this also starts Logitech again), then run again.' {
+            if ($script:DryRun) { Add-Check 'no leftover host' $true 'dry run'; return }
+            if (-not (Test-HostRunning)) { Add-Check 'no leftover host' $true ''; Say ('  Logitech processes now: ' + $(if ((Get-LogitechNow).Count) { (Get-LogitechNow) -join ', ' } else { 'none' })) gray; return }
+            if (-not (Connect-FromInfoFile)) { throw 'Logi Cool J is running but this runner cannot reach it. Quit it from its tray icon (Quit), then run again.' }
+            $c = Invoke-Api GET '/api/logitech/closed'
+            $st = Invoke-Api GET '/api/state'
+            $cl = @($st.devices | Where-Object { $_.state -eq 'claimed' }).Count
+            Say ('  A host from an earlier run is still open: mode {0}, Logitech closed: {1}, devices claimed: {2}.' -f $st.hardwareMode, [bool]$c.closed, $cl) white
+            if ($c.closed -or $cl -gt 0) { Say '  Handing back first so this run starts from the normal desk state.' yellow; $null = Invoke-Api POST '/api/hardware/release' $null 60; $hb = Invoke-Api POST '/api/logitech/closed' @{ closed = $false } 120; Add-Check 'earlier run handed back' ([bool]$hb.confirmed) '' }
+            $null = Invoke-Api POST '/api/shutdown' $null 30
+            $w = Wait-Until { -not (Test-HostRunning) } 30 'the earlier host to exit'
+            Add-Check 'earlier host closed' ($w -eq 'ok') ''
+            $w2 = Wait-Until { (Get-LogitechNow).Count -gt 0 } 60 'Logitech processes to be running again'
+            Add-Check 'normal desk state (Logitech running)' ($w2 -eq 'ok') ((Get-LogitechNow) -join ', ')
+        })
+}
+ (PR 11 merge gate, ~3-5 min of owner time)
 function Invoke-Gate {
+    $script:ClosedByRun = $false
+    $p = Invoke-PreState
+    if ($p -eq 'FAIL') { return $p }
     $r = Invoke-Setup -NoWatch
-    if ($r -eq 'FAIL') { return $r }
+    if ($r -eq 'FAIL') {
+        if ($script:ClosedByRun) { Say '  Something failed after Logitech was closed: handing back automatically.' yellow -Bold; $null = Invoke-HandBack -NoReport }
+        return $r
+    }
     $before = @{}
     foreach ($t in @(Invoke-Api GET '/api/mastershell/staging')) { $before[[string]$t.transaction.transactionId] = $true }
     [void](Invoke-Step 'One real MasterShell session' 'Cancel the staged command on the Dashboard.' {
