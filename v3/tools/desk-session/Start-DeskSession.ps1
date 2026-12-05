@@ -15,7 +15,7 @@ which shows you a confirmation dialog on the desktop. Nothing here logs clipboar
 command output, transcripts or secrets.
 #>
 param(
-    [ValidateSet('Setup', 'Watch', 'HandBack', 'Guided')][string]$Mode = 'Setup',
+    [ValidateSet('Gate', 'Setup', 'Watch', 'HandBack', 'Guided')][string]$Mode = 'Gate',
     [switch]$DryRun,
     [switch]$SkipInstall,
     [switch]$NoColor,
@@ -183,6 +183,7 @@ function Get-Fake([string]$M, [string]$P, $B) {
         '^POST /api/input/enabled$' { $script:Fk.input = [bool]$B.enabled; return [pscustomobject]@{ configured = $true; running = $true; enabled = $script:Fk.input } }
         '^GET /api/high-templar/status$' { return [pscustomobject]@{ connection = 'Unavailable'; modeCount = 0; recentCount = 0 } }
         '^GET /api/projects$' { return @([pscustomobject]@{ id = 'fake-proj'; name = 'Fake'; rootPath = $script:RepoRoot }) }
+        '^GET /api/mastershell/staging$' { return @() }
         '^POST /api/mastershell/stage$' { $script:Fk.stage++; $tid = 'tx' + $script:Fk.stage; return [pscustomobject]@{ transaction = [pscustomobject]@{ transactionId = $tid; fingerprint = 'fp1'; state = 'staged'; command = [pscustomobject]@{ projectId = 'fake-proj' } }; hasGrant = $false; result = $null; resultText = $null } }
         '^GET /api/mastershell/staging/tx1$' { return [pscustomobject]@{ transaction = [pscustomobject]@{ transactionId = 'tx1'; fingerprint = 'fp1'; state = 'succeeded'; command = [pscustomobject]@{ projectId = 'fake-proj' } }; hasGrant = $true
                 result = [pscustomobject]@{ exitCode = 0; timedOut = $false; truncated = $false; totalOutputBytes = 120 }; resultText = 'On branch fake' } }
@@ -471,8 +472,8 @@ function Start-Watch {
 }
 
 # ---------------------------------------------------------------- SETUP mode
-function Invoke-Setup {
-    $script:StepTotal = 8
+function Invoke-Setup([switch]$NoWatch) {
+    $script:StepTotal = $(if ($NoWatch) { 10 } else { 8 })
     $abort = $false
     $s = Invoke-Step 'Install latest app' 'Nothing changed on failure; the previous app folder is kept as app.previous-<time>.' {
         if ($SkipInstall) { Set-StepSkip 'Install skipped by -SkipInstall'; return }
@@ -532,13 +533,52 @@ function Invoke-Setup {
             $h = Invoke-Api GET '/api/high-templar/status'
             Add-Check 'status says unavailable (no fake data)' (([string]$h.connection) -eq 'Unavailable' -and [int]$h.modeCount -eq 0 -and [int]$h.recentCount -eq 0) ([string]$h.connection)
         })
-    [void](Invoke-Step 'Start watching' '' { Say '  Setup finished. Switching to Watch: just work as normal.' green })
+    if (-not $NoWatch) { [void](Invoke-Step 'Start watching' '' { Say '  Setup finished. Switching to Watch: just work as normal.' green }) }
     return 'done'
 }
 
+
+# ---------------------------------------------------------------- GATE mode (PR 11 merge gate, ~3-5 min of owner time)
+function Invoke-Gate {
+    $r = Invoke-Setup -NoWatch
+    if ($r -eq 'FAIL') { return $r }
+    $before = @{}
+    foreach ($t in @(Invoke-Api GET '/api/mastershell/staging')) { $before[[string]$t.transaction.transactionId] = $true }
+    [void](Invoke-Step 'One real MasterShell session' 'Cancel the staged command on the Dashboard.' {
+            Say '  Do your normal workflow once:' white -Bold
+            Say '   1. Copy a real command from a chat (a read-only one is fine).' white
+            Say '   2. Press the MasterShell key on the Keypad.' white
+            Say '   3. Check project, shell and folder on the Dashboard, then approve and run it.' white
+            Say '   4. Copy or return the result. Use the dial and keys as you normally would.' white
+            if ($script:DryRun) { Add-Check 'a MasterShell run finished' $true 'dry run'; return }
+            $script:GateTx = $null
+            $w = Wait-Until {
+                foreach ($t in @(Invoke-Api GET '/api/mastershell/staging' $null 5)) {
+                    $id = [string]$t.transaction.transactionId
+                    if ($before.ContainsKey($id)) { continue }
+                    $v = Invoke-Api GET ('/api/mastershell/staging/' + $id) $null 5
+                    if ([string]$v.transaction.state -in 'succeeded', 'failed') { $script:GateTx = $v; return $true }
+                }
+                return $false
+            } 600 'a MasterShell run to finish'
+            $ok = ($w -eq 'ok' -and $script:GateTx)
+            $ec = $null; if ($ok -and $script:GateTx.result) { $ec = $script:GateTx.result.exitCode }
+            Add-Check 'a MasterShell run finished' $ok ("state={0} exit={1}" -f $script:GateTx.transaction.state, $ec)
+            $v = Read-Verdict 'Did capture, review, run and the result step behave as expected, and did the keys and dial work normally?'
+            Add-Check 'owner: workflow and devices normal' ($v.V -eq 'pass') ([string]$v.Note)
+        })
+    $hb = Invoke-HandBack -NoReport
+    [void](Invoke-Step 'Normal desk state is back' 'Reopen Options+ from the Start menu; replug the Keypad if a page key stays silent.' {
+            if ($script:DryRun) { Add-Check 'owner: Options+ controls devices again' $true 'dry run'; return }
+            $v = Read-Verdict 'Options+ is back: a Keypad page key and the dial work as before?'
+            Add-Check 'owner: Options+ controls devices again' ($v.V -eq 'pass') ([string]$v.Note)
+        })
+    return (Write-Report 'PR 11 gate')
+}
+
 # ---------------------------------------------------------------- HANDBACK mode
-function Invoke-HandBack {
-    $script:StepTotal = 1
+function Invoke-HandBack([switch]$NoReport) {
+    if (-not $NoReport) { $script:StepTotal = 1 }
     [void](Invoke-Step 'Hand back to Logitech' 'Quit the host from its tray (this also relaunches Logitech); if a Keypad page key is silent, replug it; turn the Dialpad off and on.' {
             if (-not (Connect-FromInfoFile)) { throw 'Cannot reach a running host started by this runner. Use the tray "Hand back to Logitech" instead.' }
             $null = Invoke-Api POST '/api/hardware/release' $null 60
@@ -549,6 +589,7 @@ function Invoke-HandBack {
             Add-Check 'Logitech processes back (read-only check)' ($w -eq 'ok') ((Get-LogitechNow) -join ', ')
             Say '  Options+ should control the Keypad and Dialpad again. Try a page key and the dial.' white
         })
+    if ($NoReport) { return 'done' }
     return (Write-Report 'hand back')
 }
 
@@ -677,6 +718,10 @@ Test-Environment
 New-Item -ItemType Directory -Path $script:SessionDir -Force | Out-Null
 try {
     switch ($Mode) {
+        'Gate' {
+            $r = Invoke-Gate
+            if ($r -eq 'FAIL') { $null = Write-Report 'gate (stopped early)'; Say '  Stopped. Paste the report to Claude.' red -Bold }
+        }
         'Setup' {
             $r = Invoke-Setup
             if ($r -eq 'FAIL') { $null = Write-Report 'setup (stopped early)'; Say '  Setup stopped. Fix the failed step above, then run it again.' red -Bold; break }

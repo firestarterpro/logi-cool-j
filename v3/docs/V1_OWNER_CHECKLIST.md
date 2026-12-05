@@ -4,11 +4,30 @@ Everything here needs a person and real devices. Software tests (simulator, synt
 
 General rollback for any hardware problem: quit the host (tray, Quit), reopen Logitech Options+. If a Keypad page key stays silent afterwards, unplug and replug the Keypad once. If the Dialpad stops responding, turn it off and on.
 
-## Desk session run order (PR 11 merge gate)
+## PR 11 merge gate (current, owner direction 2026-12-04)
 
-**Easiest way: run `v3\tools\desk-session\Start-DeskSession.cmd` (Setup, then just work).** Setup installs the latest app, checks the profile, starts the host, asks you to confirm Close Logitech, takes over, turns the input layer on and checks High Templar. It then stays open as a watcher that logs events and problems; press R for a report (copied to the clipboard) or Q to finish. `Start-DeskSession.cmd -Mode HandBack` hands Logitech back (block 12). The block list below is the manual fallback. Blocks 1 to 3 (Setup, B1 tests still manual), 11 and 12 are covered by the runner; blocks 4 to 10 are covered by real use plus the Watch log, or by `-Mode Guided` (blocks 4 partly, 5, 7, 8 one gesture, 11, 6 passive).
+Policy: `REVERSIBILITY_AND_TEST_POLICY.md`. Physical testing is the last-mile oracle; proven evidence is reused, not retested.
 
-One desk session validates every v1 mode so PR 11 can merge. Check numbers refer to the sections below; their steps are not repeated here. **GATE** = must pass for PR 11. **Nice** = should pass, does not block merge. Minutes are estimates for a clean run, not counting fixes. Run every command from a normal PowerShell window, not a terminal inside the Claude desktop app (see A1).
+**Run `v3\tools\desk-session\Start-DeskSession.cmd` from a normal PowerShell window (default `-Mode Gate`).**
+1. Unattended: install the latest app, check the profile, start the host, take over, turn the input layer on, check High Templar reports unavailable. You click Yes once on "Close Logitech?".
+2. You, about 3 to 5 minutes: copy one real command from a chat, press the MasterShell key, check project/shell/folder on the Dashboard, approve and run, copy or return the result. Use the keys and dial as you normally would. The runner sees the run finish by itself; you answer one yes/no.
+3. Unattended: Hand Back to Logitech and a read-only check that the Logitech processes came back. You answer one yes/no that a page key and the dial work in Options+ again.
+4. The report is saved and copied to the clipboard. Paste it to Claude. On pass: local checks, PR 11 ready, merge.
+
+**Evidence reused instead of retested**
+- Phase 4 hardware proofs: Keypad rollover, chords, swipes, tile/full-canvas rates, brightness, display persistence; Dialpad dial, roller and all four corner buttons; direct Bluetooth Dialpad; plugin-route Dialpad callbacks.
+- Cold replug and Options+ recovery after direct use.
+- Lift E1 to E9 (Options+ divert behaviour, Stage A listen-only gestures) and E11 (Logitech closed, Back gesture, Hand Back restarts Logitech).
+- App and private installers succeeded; Start Menu launch works.
+- Completion Catcher ingested a live Claude Code turn through the metadata-only relay.
+- 2026-12-04 read-only device read (`InputProbe features`): every Keypad and Dialpad feature the v1 adapters rely on is present; Options+ diverts are temporary.
+- Unit and integration suites: Runtime, Input, Hardware.
+
+**Moved to post-merge reliability work (not gate):** sleep/wake re-acquire (22), Lift after reconnect (Stage B under sleep), MX Keys layer smoke, the B1 hardware suite rerun, Ready Workspace, Text Forge and Completion Catcher device checks (covered by tests and earlier evidence), and the optional `-Mode Setup` / `-Mode Watch` / `-Mode Guided` runs. Big-dial press is not required; the Dialpad buttons are the choose/back controls.
+
+## Optional reliability run (post-merge)
+
+One desk session validates every v1 mode so PR 11 can merge. Check numbers refer to the sections below; their steps are not repeated here. This list is no longer the merge gate; GATE/Nice marks below are historical. Minutes are estimates for a clean run, not counting fixes. Run every command from a normal PowerShell window, not a terminal inside the Claude desktop app (see A1).
 
 **1. Start the host, ~3 min, GATE (prerequisite).** Start the host (A5). While Logitech runs it starts in simulator mode and says why; that is expected here.
 Rollback: quit the host from the tray.

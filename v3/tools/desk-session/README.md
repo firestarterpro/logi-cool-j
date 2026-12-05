@@ -6,10 +6,11 @@ Run `Start-DeskSession.cmd` (double-click, or from a normal PowerShell window). 
 
 ## Modes
 
-`Start-DeskSession.cmd` (default `-Mode Setup`), or pass `-Mode X`:
+`Start-DeskSession.cmd` (default `-Mode Gate`), or pass `-Mode X`:
 
 | Mode | What it does |
 |---|---|
+| `Gate` | PR 11 merge gate (default). Setup steps 1 to 7 unattended (you click Yes on Close Logitech), then one real MasterShell workflow (the runner detects the finished run; one yes/no), then Hand Back with a read-only check that Logitech returned, then one yes/no that Options+ controls the devices again. Writes the report and copies it to the clipboard. About 3 to 5 minutes of owner time after the install. |
 | `Setup` | 1 build and install the latest app (calls `v3\tools\Install-LogiCoolJ-App.ps1 -NoLaunch`, which already uses `--disable-build-servers -nodeReuse:false`); 2 check the private profile exists (if missing it says so and stops, it never invents owner data); 3 start the host and wait for the API; 4 **Close Logitech**: a dialog appears on your desktop, click Yes (the only confirmation, via `POST /api/logitech/closed`); 5 Take over; 6 input layer on; 7 High Templar must read "unavailable"; 8 starts Watch. |
 | `Watch` | Passive window for a second monitor. Live event feed plus a 3 s poll. One compact line per event in `session.log`: actions and results, errors and recovery offers, hardware mode changes and disconnects, input-layer gestures, Completion Catcher events, MasterShell runs (exit code only). Keys: `R` write report and copy to clipboard, `T` tally, `Q` report then quit. |
 | `HandBack` | Releases the devices, hands Logitech back through the API, then checks (read-only `Get-Process`) that Logitech processes reappeared. |
