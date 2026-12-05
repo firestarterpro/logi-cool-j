@@ -1,0 +1,153 @@
+{
+  "bindings": [
+    {
+      "actionId": "example.open-docs",
+      "kind": "url",
+      "parameters": {
+        "url": "https://example.invalid/docs"
+      }
+    },
+    {
+      "actionId": "example.copy-review-prompt",
+      "kind": "copy-prompt",
+      "parameters": {
+        "text": "Review the staged change and list risks before I approve it."
+      }
+    },
+    {
+      "actionId": "example.project-status",
+      "kind": "routine",
+      "parameters": {
+        "routineId": "routine-project-status",
+        "Detail": "short"
+      }
+    },
+    {
+      "actionId": "example.launch-notes",
+      "kind": "launch",
+      "parameters": {
+        "path": "notepad.exe"
+      }
+    },
+    {
+      "actionId": "example.provider-ping",
+      "kind": "provider",
+      "parameters": {
+        "providerId": "logi",
+        "capability": "ping"
+      }
+    },
+    {
+      "actionId": "example.morning-check",
+      "kind": "recipe",
+      "parameters": {
+        "recipeId": "recipe-morning-check"
+      }
+    },
+    {
+      "actionId": "mastershell.capture",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "mastershell.capture"
+      }
+    },
+    {
+      "actionId": "mastershell.run",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "mastershell.run"
+      }
+    },
+    {
+      "actionId": "mastershell.copy-result",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "mastershell.copy-result"
+      }
+    },
+    {
+      "actionId": "mastershell.return-to-source",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "mastershell.return-to-source"
+      }
+    },
+    {
+      "actionId": "mastershell.open-terminal",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "mastershell.open-terminal"
+      }
+    },
+    {
+      "actionId": "mastershell.cancel",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "mastershell.cancel"
+      }
+    },
+    {
+      "actionId": "catcher.open",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "catcher.open"
+      }
+    },
+    {
+      "actionId": "catcher.return",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "catcher.return"
+      }
+    },
+    {
+      "actionId": "catcher.ack",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "catcher.ack"
+      }
+    },
+    {
+      "actionId": "workspace.show",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "workspace.show"
+      }
+    },
+    {
+      "actionId": "workspace.open",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "workspace.open"
+      }
+    },
+    {
+      "actionId": "forge.show",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "forge.show"
+      }
+    },
+    {
+      "actionId": "forge.transform",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "forge.transform"
+      }
+    },
+    {
+      "actionId": "forge.copy",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "forge.copy"
+      }
+    },
+    {
+      "actionId": "forge.restore-original",
+      "kind": "builtin",
+      "parameters": {
+        "builtin": "forge.restore-original"
+      }
+    }
+  ]
+}

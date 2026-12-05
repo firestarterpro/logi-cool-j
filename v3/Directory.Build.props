@@ -1,0 +1,13 @@
+<Project>
+  <!-- Shared settings for every project under v3. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Keep builds light on a shared 16 GB laptop: no lingering compiler server. -->
+    <UseSharedCompilation>false</UseSharedCompilation>
+    <RootNamespace>$(MSBuildProjectName)</RootNamespace>
+  </PropertyGroup>
+</Project>

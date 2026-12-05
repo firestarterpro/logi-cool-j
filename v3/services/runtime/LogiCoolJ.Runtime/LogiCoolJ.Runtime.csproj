@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared local runtime: library, context, privacy, staging, execution, projection, providers, diagnostics. No network. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\packages\contracts\LogiCoolJ.Contracts\LogiCoolJ.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+  </ItemGroup>
+</Project>

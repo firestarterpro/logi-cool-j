@@ -1,0 +1,7 @@
+{
+  "projects": [
+    { "id": "example-alpha", "name": "Alpha", "rootPath": "C:\\Example\\alpha", "defaultShell": "powershell-5.1", "aliases": ["alpha-app"], "titleHints": ["alpha"] },
+    { "id": "example-beta", "name": "Beta Tools", "rootPath": "C:\\Example\\beta", "defaultShell": "pwsh-7", "aliases": [], "titleHints": ["beta"] },
+    { "id": "example-gamma", "name": "Gamma Docs", "rootPath": "C:\\Example\\gamma", "defaultShell": null, "aliases": ["docs"], "titleHints": [] }
+  ]
+}

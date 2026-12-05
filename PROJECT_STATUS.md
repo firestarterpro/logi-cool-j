@@ -1,14 +1,18 @@
 # Logi Cool J project status
 
-Last updated: 2026-12-03
+Last updated: 2026-12-03 (v1 build)
 
-## Reconciliation pending (12-03)
+## v3 v1 status (2026-12-03)
 
-Newer private Phase 4 direct-hardware evidence exists outside the reviewed master state. It must be reconciled before this status is considered current. No Phase 4 plan is recorded here yet; the full product context is still to come.
+- Implemented on branch `v1/integration`: direct Keypad/Dialpad service, runtime, host, Dashboard, hook relay, and the four experiences (MasterShell, Ready Workspace, Completion Catcher, Text Forge).
+- Tested synthetically only (simulator and synthetic data; Dashboard smoke test). Review findings from the build were fixed.
+- Awaiting owner physical tests: `v3/docs/V1_OWNER_CHECKLIST.md`. Sleep/wake re-acquire is still unproven.
+- Evidenced earlier on real hardware (private evidence): cold USB replug with page-key divert, Options+ recovery after direct use, plugin-route Dialpad callbacks, direct Bluetooth Dialpad input.
+- v2 and Logitech Options+ are kept as the fallback until v1 daily use is proven. Ref Drafts is no longer used.
 
 ## Current status
 
-**Active and operational.** The owner reports that Logi Cool J is installed and in current use with the Logitech MX Creative Console.
+**v2 active and operational (v1 pending physical tests).** The owner reports that Logi Cool J is installed and in current use with the Logitech MX Creative Console.
 
 Evidence basis: `owner_statement` recorded 2026-11-29. This supersedes older repository wording that classified all device operation as untested.
 
@@ -24,5 +28,5 @@ Evidence basis: `owner_statement` recorded 2026-11-29. This supersedes older rep
 - Lifecycle: active
 - Runtime status: operational in current owner use
 - Platform: Windows, Logitech MX Creative Console, Logi Options+
-- Primary implementation: browser/YAML `.lp5` tooling plus the .NET 8 plugin track
+- Primary implementation: v3 v1 (.NET 8 host, runtime, direct hardware, Dashboard) awaiting owner tests; v2 (browser/YAML `.lp5` tooling plus the .NET 8 plugin) is the fallback
 - Remaining verification: only specific untested fallbacks or edge cases documented in `FINISH_REPORT.md`

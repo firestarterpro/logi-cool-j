@@ -1,0 +1,8 @@
+{
+  "providers": [
+    { "id": "logi", "name": "Logi Cool J", "kind": "logi", "ownerProjectId": null, "adapter": "synthetic", "settings": { "health": "available" } },
+    { "id": "system", "name": "Windows", "kind": "system", "ownerProjectId": null, "adapter": "synthetic", "settings": { "health": "available" } },
+    { "id": "example-alpha", "name": "Alpha project", "kind": "project", "ownerProjectId": "example-alpha", "adapter": "synthetic", "settings": { "health": "available" } },
+    { "id": "example-web", "name": "Example web tool", "kind": "web", "ownerProjectId": null, "adapter": "synthetic", "settings": { "health": "degraded" } }
+  ]
+}

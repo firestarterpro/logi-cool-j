@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Full IHardwareSimulator: both devices, injectable clock, shared gesture recognizer and render queue. No Win32, no devices. -->
+  <ItemGroup>
+    <ProjectReference Include="..\LogiCoolJ.Hardware\LogiCoolJ.Hardware.csproj" />
+    <InternalsVisibleTo Include="LogiCoolJ.Hardware.Tests" />
+  </ItemGroup>
+</Project>
