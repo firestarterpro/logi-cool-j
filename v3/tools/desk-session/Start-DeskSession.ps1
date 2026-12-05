@@ -567,7 +567,7 @@ function Show-Discovery($d) {
     $script:LastDiscovery = $d
 }
 
-# ---------------------------------------------------------------- GATE mode
+# ---------------------------------------------------------------- GATE mode (PR 11 merge gate, ~3-5 min of owner time)
 function Invoke-PreState {
     $script:StepTotal = 11
     return (Invoke-Step 'Check the current desk state' 'Quit Logi Cool J from its tray icon (this also starts Logitech again), then run again.' {
@@ -586,7 +586,6 @@ function Invoke-PreState {
             Add-Check 'normal desk state (Logitech running)' ($w2 -eq 'ok') ((Get-LogitechNow) -join ', ')
         })
 }
- (PR 11 merge gate, ~3-5 min of owner time)
 function Invoke-Gate {
     $script:ClosedByRun = $false
     $p = Invoke-PreState
