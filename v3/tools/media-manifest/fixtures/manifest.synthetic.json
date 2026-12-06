@@ -1,0 +1,17 @@
+{
+  "contract_version": "1",
+  "manifest_schema_version": "1",
+  "provider": "science-facility",
+  "provider_version": "1.0.0",
+  "project": "SpaceCraft",
+  "mode": "include-candidates",
+  "clips": [
+    {"clip_id": "clip-a", "evidence_state": "confirmed"},
+    {"clip_id": "clip-b", "evidence_state": "ambiguous"},
+    {"clip_id": "clip-c", "evidence_state": "candidate"}
+  ],
+  "cross_media_links": [
+    {"relationship_id": "link-1", "evidence_state": "candidate"}
+  ],
+  "counts": {"clips": 3, "cross_media_links": 1}
+}
