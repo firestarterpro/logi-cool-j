@@ -105,7 +105,7 @@ public sealed class SpawningPoolSafeControls
         }
         catch (JsonException ex)
         {
-            return new SafeControlResult(false, "unsupported-version", 0, $"Invalid contract JSON: {ex.Message}");
+            return new SafeControlResult(false, "unavailable", 0, $"Invalid contract JSON: {ex.Message}");
         }
     }
 
